@@ -133,3 +133,37 @@ describe('מה נותר ומהירות', () => {
     expect(recentSpeedKmh([fix(0), fix(0.1, { at: T0 + 3000 })])).toBeNull();
   });
 });
+
+import { JumpDetector } from '../src/nav';
+
+describe('GPS jump detection', () => {
+  const fx = (lat: number, lon: number, s: number, acc = 10) => ({ lat, lon, accuracyM: acc, ele: null, at: 1_700_000_000_000 + s * 1000 });
+  it('stays quiet while walking, driving, and after a long gap', () => {
+    const j = new JumpDetector();
+    expect(j.update(fx(31.5, 35.3, 0)).suspect).toBe(false);
+    expect(j.update(fx(31.50002, 35.3, 2)).suspect).toBe(false); // הליכה
+    expect(j.update(fx(31.5005, 35.3, 4)).suspect).toBe(false); // כ-27 מ' לשנייה, רכב
+    expect(j.update(fx(31.6, 35.3, 904)).suspect).toBe(false); // 11 ק"מ ב-15 דקות
+    expect(j.update(fx(31.6004, 35.3, 905, 150)).suspect).toBe(false); // קריאה לא מדויקת
+  });
+  it('flags a jump, pauses until the new place is confirmed, then trusts it', () => {
+    const j = new JumpDetector();
+    j.update(fx(33.1, 35.6, 0));
+    const r = j.update(fx(33.8, 35.5, 2)); // כ-78 ק"מ בשתי שניות
+    expect(r.suspect).toBe(true);
+    expect(r.jump!.distM).toBeGreaterThan(70000);
+    expect(r.jump!.dtS).toBe(2);
+    for (let i = 1; i <= 3; i++) { const x = j.update(fx(33.8, 35.5, 2 + i * 2)); expect(x.suspect).toBe(true); expect(x.jump).toBeNull(); }
+    expect(j.update(fx(33.8, 35.5, 10)).suspect).toBe(false);
+    expect(j.update(fx(33.80002, 35.5, 12)).suspect).toBe(false);
+  });
+  it('clears as soon as the position returns, and reports a second jump elsewhere', () => {
+    const j = new JumpDetector();
+    j.update(fx(33.1, 35.6, 0));
+    expect(j.update(fx(33.8, 35.5, 2)).suspect).toBe(true);
+    expect(j.update(fx(32.0, 34.8, 4)).jump).not.toBeNull();
+    const back = j.update(fx(33.1001, 35.6, 6));
+    expect(back.suspect).toBe(false);
+    expect(back.jump).toBeNull();
+  });
+});

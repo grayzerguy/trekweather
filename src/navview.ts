@@ -7,7 +7,7 @@ import { floodLevel } from './flood';
 import { parseGpx } from './gpx';
 import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
 import { createMap, type RouteMap } from './map';
-import { addFix, compassName, OffRouteMonitor, OFF_ROUTE_DEFAULTS, recentSpeedKmh, remaining, smoothAngle, trackStats, trackToGpx, type GpsFix, type Track } from './nav';
+import { addFix, compassName, OffRouteMonitor, OFF_ROUTE_DEFAULTS, recentSpeedKmh, remaining, smoothAngle, trackStats, trackToGpx, type GpsFix, type Track, JumpDetector } from './nav';
 import { drawProfile, effortLegend } from './profile';
 import { derive, tripFromGpx, type Derived } from './route';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
@@ -67,6 +67,9 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   let audio: AudioContext | null = null;
   let savedTrack: Track | null = null;
   const fixes: GpsFix[] = [];
+  const jumps = new JumpDetector();
+  let suspect = false;
+  let lastJump: { distM: number; dtS: number; at: number } | null = null;
   const monitor = new OffRouteMonitor({ ...OFF_ROUTE_DEFAULTS, thresholdM: settings.nav.offRouteM });
 
   // הקלטה שלא נסגרה (האפליקציה נסגרה באמצע): ממשיכים אותה אם היא מהשעות האחרונות, אחרת סוגרים
@@ -210,6 +213,9 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     const c = pos.coords;
     fix = { lat: c.latitude, lon: c.longitude, accuracyM: c.accuracy, ele: c.altitude != null && Number.isFinite(c.altitude) ? c.altitude : null, at: pos.timestamp || Date.now() };
     gpsError = '';
+    const jr = jumps.update(fix);
+    suspect = jr.suspect;
+    if (jr.jump) { lastJump = { ...jr.jump, at: Date.now() }; beep(2, 300); }
     fixes.push(fix);
     if (fixes.length > 40) fixes.shift();
     if (c.heading != null && Number.isFinite(c.heading) && (c.speed ?? 0) > 0.7) course = smoothAngle(course, c.heading, 0.5);
@@ -217,7 +223,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
 
     if (trip && d) {
       near = nearestOnRoute(trip.lat, trip.lon, d.dist, fix.lat, fix.lon, near?.alongM);
-      if (near) {
+      if (near && !suspect) {
         const ev = monitor.update(near.offM, fix.accuracyM, fix.at);
         if (ev === 'left' || ev === 'still-off') beep(3, 880);
         else if (ev === 'returned') beep(1, 520);
@@ -228,7 +234,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
         }
       }
     }
-    if (rec && addFix(rec, fix)) {
+    if (rec && !suspect && addFix(rec, fix)) {
       recDirty++;
       map?.setTrack(rec.lat, rec.lon);
       if (recDirty >= 5 || Date.now() - recSavedAt > 30000) flushRec();
@@ -337,7 +343,10 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       alertBox.classList.remove('hidden');
       set(alertBox, `ירדת מהמסלול: ${dist(near.offM)} ממנו`, h('div', { class: 'sub' }, 'הקו המקווקו במפה מוביל לנקודה הקרובה במסלול.'));
     } else alertBox.classList.add('hidden');
-    const text = stale ? `המיקום לא התעדכן כבר ${fmtDuration(now - fix!.at)}. ייתכן שאין קליטת GPS.` : fix && fix.accuracyM > 60 ? `דיוק המיקום נמוך (±${Math.round(fix.accuracyM)} מ׳). התראת ירידה מהמסלול מושהית.` : notice;
+    const jumpText = lastJump && (suspect || now - lastJump.at < 600000)
+      ? `${suspect ? 'המיקום קפץ' : `ב-${fmtTime(lastJump.at, trip?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone)} המיקום קפץ`} ${dist(lastJump.distM)} בתוך ${Math.round(lastJump.dtS)} שניות. ייתכן שיבוש GPS: אל תסמוך על הנקודה הכחולה, והשווה לשטח ולמפה.${suspect ? ' ההקלטה והתראת הירידה מהמסלול מושהות.' : ''}`
+      : '';
+    const text = jumpText ? jumpText : stale ? `המיקום לא התעדכן כבר ${fmtDuration(now - fix!.at)}. ייתכן שאין קליטת GPS.` : fix && fix.accuracyM > 60 ? `דיוק המיקום נמוך (±${Math.round(fix.accuracyM)} מ׳). התראת ירידה מהמסלול מושהית.` : notice;
     noteBox.classList.toggle('hidden', !text);
     noteBox.textContent = text;
   }

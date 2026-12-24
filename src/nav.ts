@@ -105,6 +105,51 @@ export interface GpsFix {
   at: number;
 }
 
+/** קפיצת מיקום חשודה: מעל JUMP_MIN_M מטרים (אחרי ניכוי אי-הדיוק) במהירות שמעל JUMP_MAX_SPEED_MS. ספים של האפליקציה, לא תקן. */
+export const JUMP_MIN_M = 300;
+export const JUMP_MAX_SPEED_MS = 45; // כ-160 קמ"ש: נסיעה ברכב לא מפעילה אזהרה
+export const JUMP_CONFIRM_FIXES = 5;
+
+export interface JumpResult {
+  /** הקריאה הנוכחית חשודה: אין להקליט אותה ואין להסיק ממנה ירידה מהמסלול */
+  suspect: boolean;
+  /** קפיצה חדשה שזוהתה בקריאה הזו */
+  jump: { distM: number; dtS: number } | null;
+}
+
+/**
+ * מזהה קפיצות מיקום שאי אפשר לעבור ברגל או ברכב (שיבוש או הטעיית GPS, או קליטה גרועה).
+ * אחרי קפיצה המיקום החדש חשוד עד שמתקבלות JUMP_CONFIRM_FIXES קריאות רצופות שמתיישבות איתו,
+ * או עד שהמיקום חוזר לסביבה הקודמת. אי אפשר לדעת איזה מהמיקומים נכון; רק שהמעבר ביניהם לא סביר.
+ */
+export class JumpDetector {
+  private last: GpsFix | null = null;
+  private pending: { fix: GpsFix; count: number } | null = null;
+  private static jumped(a: GpsFix, b: GpsFix): { distM: number; dtS: number } | null {
+    const raw = distM(a.lat, a.lon, b.lat, b.lon);
+    const slack = Math.min(200, a.accuracyM || 0) + Math.min(200, b.accuracyM || 0);
+    const d = raw - slack;
+    const dtS = Math.max(1, (b.at - a.at) / 1000);
+    return d > JUMP_MIN_M && d / dtS > JUMP_MAX_SPEED_MS ? { distM: raw, dtS } : null;
+  }
+  update(f: GpsFix): JumpResult {
+    if (!this.last) { this.last = f; return { suspect: false, jump: null }; }
+    if (!this.pending) {
+      const j = JumpDetector.jumped(this.last, f);
+      if (!j) { this.last = f; return { suspect: false, jump: null }; }
+      this.pending = { fix: f, count: 1 };
+      return { suspect: true, jump: j };
+    }
+    // חזרה לסביבת המיקום שלפני הקפיצה: הקפיצה הייתה תקלה חולפת
+    if (!JumpDetector.jumped(this.last, f)) { this.pending = null; this.last = f; return { suspect: false, jump: null }; }
+    const j2 = JumpDetector.jumped(this.pending.fix, f);
+    if (j2) { this.pending = { fix: f, count: 1 }; return { suspect: true, jump: j2 }; }
+    this.pending = { fix: f, count: this.pending.count + 1 };
+    if (this.pending.count >= JUMP_CONFIRM_FIXES) { this.last = f; this.pending = null; return { suspect: false, jump: null }; }
+    return { suspect: true, jump: null };
+  }
+}
+
 export const TRACK_MIN_STEP_M = 8;
 export const TRACK_MAX_ACCURACY_M = 35;
 
