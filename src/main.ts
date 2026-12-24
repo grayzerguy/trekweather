@@ -278,7 +278,7 @@ async function viewTrip(id: string) {
     return riskSegments(d, a?.points ?? null).map((s) => ({ fromM: s.fromM, toM: s.toM, color: s.level < 0 ? MISSING_COLOR : LEVEL_COLORS[s.level] }));
   }
   function renderProfile() {
-    toDist = drawProfile(canvas, d, a ? bands() : [], cursorM);
+    toDist = drawProfile(canvas, d, a ? bands() : [], cursorM, fix ? fix.alongM : null);
   }
   function onPointer(ev: PointerEvent) {
     const r = canvas.getBoundingClientRect();
@@ -623,6 +623,7 @@ async function viewTrip(id: string) {
     gpsTimer = null;
     fix = null;
     map?.setPosition(null);
+    if (canvas.isConnected) renderProfile();
   }
   function startGps() {
     gpsError = '';
@@ -640,6 +641,7 @@ async function viewTrip(id: string) {
       map?.setPosition({ lat: latitude, lon: longitude, accuracyM: accuracy, onRoute: near.offM > 15 ? { lat: near.lat, lon: near.lon } : null }, follow);
       follow = false;
       renderGps();
+      renderProfile();
     }, (err) => {
       gpsError = err.code === 1 ? 'אין הרשאת מיקום. אשר לאתר גישה למיקום בהגדרות הטלפון ונסה שוב.'
         : err.code === 3 ? 'לא התקבל מיקום בזמן. נסה במקום פתוח לשמיים.' : 'המיקום אינו זמין כרגע.';

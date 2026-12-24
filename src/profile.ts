@@ -10,7 +10,7 @@ export interface ProfileBand {
  * מצייר פרופיל גובה על canvas. bands צובע את השטח שמתחת לקו לפי רמת הסיכון.
  * מחזיר פונקציה שממירה מיקום אופקי (פיקסלים) למרחק במסלול.
  */
-export function drawProfile(canvas: HTMLCanvasElement, d: Derived, bands: ProfileBand[], cursorM: number | null): (x: number) => number {
+export function drawProfile(canvas: HTMLCanvasElement, d: Derived, bands: ProfileBand[], cursorM: number | null, hereM: number | null = null): (x: number) => number {
   const css = getComputedStyle(canvas);
   const fg = css.getPropertyValue('--fg') || '#111';
   const muted = css.getPropertyValue('--muted') || '#666';
@@ -93,6 +93,20 @@ export function drawProfile(canvas: HTMLCanvasElement, d: Derived, bands: Profil
     g.strokeStyle = fg; g.lineWidth = 1; g.setLineDash([4, 3]);
     g.beginPath(); g.moveTo(X(cursorM), padT); g.lineTo(X(cursorM), H - padB); g.stroke();
     g.setLineDash([]);
+  }
+  if (hereM != null && d.totalM > 0) {
+    // המיקום הנוכחי מ-GPS: החלק שכבר נעשה מוצלל, ונקודה כחולה על קו הגובה
+    const m = Math.max(0, Math.min(d.totalM, hereM));
+    const x = X(m);
+    g.fillStyle = 'rgba(10,132,255,0.16)';
+    g.fillRect(Math.min(X(0), x), padT, Math.abs(x - X(0)), H - padB - padT);
+    g.strokeStyle = '#0a84ff'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(x, padT); g.lineTo(x, H - padB); g.stroke();
+    if (d.hasEle) {
+      const i = Math.max(0, d.dist.findIndex((v) => v >= m));
+      g.fillStyle = '#0a84ff'; g.strokeStyle = '#ffffff'; g.lineWidth = 2.5;
+      g.beginPath(); g.arc(x, Y(d.ele[i]), 6, 0, Math.PI * 2); g.fill(); g.stroke();
+    }
   }
   return toDist;
 }
