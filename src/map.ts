@@ -203,7 +203,7 @@ async function buildStyle(): Promise<{ style: any; fromCache: boolean }> {
       layout: { 'symbol-placement': 'line', 'symbol-spacing': 400, 'text-field': ['coalesce', ['get', 'name'], ['get', 'ref']], 'text-size': 12, 'text-font': ['Noto Sans Bold'] },
       paint: { 'text-color': '#222222', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.8 } },
     { id: 'hike-poi', type: 'circle', source: 'hike', 'source-layer': 'hike_poi', minzoom: 12, filter: ['!=', ['get', 'kind'], 'guidepost'],
-      paint: { 'circle-radius': ['case', ['==', ['get', 'kind'], 'parking'], 7, ['interpolate', ['linear'], ['zoom'], 12, 3, 15, 5.5]], 'circle-color': poiColor, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } },
+      paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, ['case', ['==', ['get', 'kind'], 'parking'], 6, 3], 15, ['case', ['==', ['get', 'kind'], 'parking'], 7.5, 5.5]], 'circle-color': poiColor, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } },
     { id: 'hike-poi-label', type: 'symbol', source: 'hike', 'source-layer': 'hike_poi', minzoom: 13, filter: ['all', ['!=', ['get', 'kind'], 'guidepost'], ['any', ['has', 'name'], ['has', 'ele']]],
       layout: { 'text-field': ['case', ['all', ['has', 'name'], ['has', 'ele']], ['concat', ['get', 'name'], '\n', ['to-string', ['get', 'ele']], ' m'], ['has', 'name'], ['get', 'name'], ['concat', ['to-string', ['get', 'ele']], ' m']],
         'text-size': 11.5, 'text-font': ['Noto Sans Regular'], 'text-anchor': 'top', 'text-offset': [0, 0.6], 'text-max-width': 8, 'text-optional': true },
