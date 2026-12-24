@@ -473,7 +473,8 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       const st = trackStats(rec);
       parts.push(h('div', { class: 'nav-rec' }, h('b', {}, '● מקליט'), ` ${dist(st.distanceM)} · ${fmtDuration(st.elapsedMs)}`, st.ascentM != null ? ` · ↑${fmt(st.ascentM)} מ׳ (GPS)` : '',
         h('div', { class: 'muted small' }, 'ההקלטה נעצרת כשהמסך כבוי או כשהאפליקציה ברקע, ואז נוצר בה קו ישר על פני הפער.'),
-        rec.lat.length >= 2 ? h('button', { class: 'block', style: 'margin-top:8px', onclick: () => void onBacktrack() }, '↩ חזור על עקבותיי') : null,
+        h('button', { class: 'block', style: 'margin-top:8px', disabled: rec.lat.length < 2, onclick: () => void onBacktrack() }, '↩ חזור על עקבותיי'),
+        rec.lat.length < 2 ? h('div', { class: 'muted small' }, 'הכפתור ייפתח אחרי שיוקלטו כמה עשרות מטרים של הליכה.') : null,
         h('button', { class: 'danger', style: 'margin-top:8px', onclick: () => onRecord() }, 'עצור ושמור הקלטה')));
     } else if (savedTrack) {
       const t = savedTrack;
@@ -484,6 +485,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
           h('button', { onclick: async () => { location.hash = `#/trip/${await trackToTrip(t, settings)}`; } }, 'שמור כמסלול'))));
     }
     if (!rec) parts.push(h('button', { class: 'block', style: 'margin-bottom:10px', onclick: () => onRecord() }, '● הקלט את המסלול שאני הולך'));
+    if (!rec) parts.push(h('p', { class: 'muted small', style: 'margin-top:-4px' }, '"חזור על עקבותיי" מופיע כאן בזמן הקלטה: הוא מוביל אותך חזרה לאורך הדרך שהוקלטה.'));
     const toggle = (label: string, checked: boolean, on: (v: boolean) => void) => {
       const input = h('input', { type: 'checkbox' });
       input.checked = checked;
