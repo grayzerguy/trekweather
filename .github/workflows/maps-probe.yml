@@ -1,0 +1,56 @@
+name: Measure region maps
+
+# מדידה בלבד: בונה את קובצי המפה לאזורים בחו"ל ומדפיס את גודלם. אינו מפרסם דבר ואינו משנה את האתר.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/maps-probe.yml']
+
+permissions:
+  contents: read
+
+env:
+  PLANETILER_URL: https://github.com/onthegomap/planetiler/releases/download/v0.11.2/planetiler.jar
+  PLANETILER_SHA256: ef972d7ce4688c182fe05399dbebc877cb23ea38467f91454f61c9d95fb32248
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        area: [greece, morocco, north-caucasus-fed-district]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Download Planetiler
+        run: |
+          curl -sSL -o planetiler.jar "$PLANETILER_URL"
+          echo "$PLANETILER_SHA256  planetiler.jar" | sha256sum -c -
+      - name: Build base map
+        run: java -Xmx10g -jar planetiler.jar --download --area="${{ matrix.area }}" --output=data/base.pmtiles --force
+      - name: Build hiking overlay
+        run: java -Xmx6g -cp planetiler.jar mapbuild/TrekTrails.java --area="${{ matrix.area }}" --output=data/trails.pmtiles --force
+      - name: Build place-search index
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+          osmium tags-filter "data/sources/${{ matrix.area }}.osm.pbf" n/place nwr/natural=peak,volcano,saddle,ridge,spring,cave_entrance,valley,water nwr/waterway=river,stream,wadi,waterfall \
+            nwr/leisure=nature_reserve nwr/boundary=national_park,protected_area nwr/tourism=viewpoint,camp_site,picnic_site,alpine_hut,wilderness_hut,attraction nwr/historic n/highway=motorway_junction \
+            -o data/places.osm.pbf --overwrite
+          osmium export data/places.osm.pbf -f geojsonseq -o - | node mapbuild/places.mjs data/places.json.gz
+      - name: Sizes
+        run: |
+          ls -la data/sources/*.osm.pbf data/base.pmtiles data/trails.pmtiles data/places.json.gz
+          echo "### ${{ matrix.area }}" >> "$GITHUB_STEP_SUMMARY"
+          ls -la data/base.pmtiles data/trails.pmtiles data/places.json.gz | awk '{printf "- %s: %.1f MB\n", $9, $5/1048576}' >> "$GITHUB_STEP_SUMMARY"
+          node mapbuild/inspect.mjs data/trails.pmtiles 0 0 2 | head -3
