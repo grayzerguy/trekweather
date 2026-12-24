@@ -95,6 +95,8 @@ export interface RouteMap {
   setDraft(line: [number, number][], anchors: [number, number][]): void;
   /** נקרא בלחיצה על המפה (לא בגרירה) */
   onClick(cb: (lat: number, lon: number) => void): void;
+  /** מסמן מקום שנבחר בחיפוש ומתמקד בו; null מסיר את הסימון */
+  showPlace(p: { lat: number; lon: number; name: string } | null): void;
   /** נקרא כשהמשתמש מזיז את המפה בעצמו */
   onUserMove(cb: () => void): void;
   /** נקרא כשסיבוב המפה משתנה, עם הכיוון שבראש המסך במעלות */
@@ -290,6 +292,7 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
   let layers = initial;
   let trails: Trails | null = null;
   let position: Position | null = null;
+  let placeMarker: maplibregl.Marker | null = null;
   const cursor = new maplibregl.Marker({ color: '#111418', scale: 0.7 });
   const arrowEl = document.createElement('div');
   arrowEl.className = 'me-arrow';
@@ -494,6 +497,18 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     },
     onClick(cb) {
       map.on('click', (e) => cb(e.lngLat.lat, e.lngLat.lng));
+    },
+    showPlace(p) {
+      placeMarker?.remove();
+      placeMarker = null;
+      if (!p) return;
+      const el = document.createElement('div');
+      el.className = 'place-pin';
+      const label = document.createElement('span');
+      label.textContent = p.name;
+      el.append(document.createElement('i'), label);
+      placeMarker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.lon, p.lat]).addTo(map);
+      map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 13), duration: 600 });
     },
     onUserMove(cb) {
       userMove = cb;

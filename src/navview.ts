@@ -1,4 +1,5 @@
 /** מסך הניווט: מפה במסך מלא, מיקום וכיוון, התראת ירידה מהמסלול, הקלטה, ולוח תחתון עם התקדמות ומזג אוויר */
+import { searchButton } from './searchui';
 import { radarControl } from './radarui';
 import { assess, type Assessment } from './assess';
 import { download, fmt, h, km, num, set } from './dom';
@@ -97,6 +98,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     h('div', { class: 'nav-top' },
       h('a', { class: 'btn icon', href: trip ? `#/trip/${trip.id}` : '#/trips', 'aria-label': trip ? 'חזרה לפרטי הטיול' : 'מסלולים ותפריט' }, trip ? '→' : '☰'),
       h('div', { class: 'nav-title' }, trip ? trip.name : 'TrekWeather'),
+      searchButton(() => map?.center() ?? null, (t) => { follow = false; renderFabs(); map?.showPlace(t); }),
       trip ? null : h('a', { class: 'btn icon', href: '#/settings', 'aria-label': 'הגדרות' }, '⚙')),
     alertBox, noteBox,
     h('div', { class: 'nav-fabs' }, followBtn, compassBtn, fitBtn, recBtn),

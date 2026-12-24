@@ -1,4 +1,5 @@
 /** מסך תכנון מסלול על המפה: לחיצות מוסיפות נקודות, עם הצמדה לשבילים או ציור חופשי */
+import { searchButton } from './searchui';
 import { h, km, set } from './dom';
 import { createMap, type RouteMap } from './map';
 import { fetchGraph, routingBbox, RouterError, type Graph } from './router';
@@ -25,7 +26,8 @@ export async function viewPlan(ctx: { app: HTMLElement; settings: Settings }): P
   const sheet = h('div', { class: 'nav-sheet plan-sheet' });
   const nameInput = h('input', { type: 'text', maxlength: '60', value: `מסלול מתוכנן ${new Date().toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })}`, 'aria-label': 'שם המסלול' }) as HTMLInputElement;
   const root = h('div', { class: 'nav' }, mapEl,
-    h('div', { class: 'nav-top' }, h('a', { class: 'btn icon', href: '#/trips', 'aria-label': 'חזרה לרשימת המסלולים' }, '→'), h('div', { class: 'nav-title' }, 'תכנון מסלול')),
+    h('div', { class: 'nav-top' }, h('a', { class: 'btn icon', href: '#/trips', 'aria-label': 'חזרה לרשימת המסלולים' }, '→'), h('div', { class: 'nav-title' }, 'תכנון מסלול'),
+      searchButton(() => map?.center() ?? null, (t) => map?.showPlace(t))),
     sheet);
   document.documentElement.classList.add('navmode');
   set(app, root);
