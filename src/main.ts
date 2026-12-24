@@ -408,6 +408,11 @@ async function viewTrip(id: string) {
     }
   }
 
+  // הודעת דילול זניח שנשמרה בטיולים שיובאו בגרסה מוקדמת אינה מוצגת
+  const shownWarnings = trip.warnings.filter((w) => {
+    const m = w.match(/^המסלול דולל מ-([\d,]+) ל-([\d,]+) /);
+    return !m || Number(m[2].replace(/,/g, '')) < Number(m[1].replace(/,/g, '')) * 0.9;
+  });
   const legend = h('div', { class: 'legend' },
     ...LEVEL_NAMES.map((n, i) => h('span', {}, h('i', { style: `background:${LEVEL_COLORS[i]}` }), i === 0 ? 'בלי חריגה' : n)),
     h('span', {}, h('i', { style: `background:${MISSING_COLOR}` }), 'אין נתונים'));
@@ -415,7 +420,7 @@ async function viewTrip(id: string) {
   set(app, 
     topBar(trip.name, true),
     bannerBox, msgBox,
-    trip.warnings.length ? h('div', { class: 'note' }, ...trip.warnings.map((w) => h('div', {}, w))) : null,
+    shownWarnings.length ? h('div', { class: 'note' }, ...shownWarnings.map((w) => h('div', {}, w))) : null,
     mapEl, legend,
     statsBox,
     h('div', { class: 'card' }, h('h2', {}, 'פרופיל גובה'), canvas, readout),
