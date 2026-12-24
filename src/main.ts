@@ -11,6 +11,7 @@ import { DEFAULT_SETTINGS, modelLabel, THRESHOLD_INFO, type Settings, type Thres
 import { deleteTrack, listTracks, chunkStore, deleteRegion, getRegion, putRegion, deletePack, deleteTrails, deleteTrip, exportBackup, getPack, getTrails, getTrip, importBackup, listPacks, listTrips, loadSettings, putPack, putTrails, putTrip, saveSettings } from './store';
 import { downloadPack, downloadStyleAssets, packBytes, packTotals, PackError, removePackFiles, type Pack } from './offline';
 import { downloadRegion, fetchManifest, regionBytesDone, regionComplete, RegionError, routeInRegion, type RegionManifest, type RegionState } from './region';
+import { cleanFolder, folderNames, groupByFolder } from './folders';
 import { regionsBase } from './regions';
 import { regionsSection } from './regionsui';
 import { REGION, REGION_BOUNDS, regionBaseUrl } from './regionmap';
@@ -149,14 +150,43 @@ async function viewHome() {
     h('p', { class: 'muted', style: 'margin-top:8px' }, 'המסלול נשמר רק בטלפון הזה. לצורך התחזית והמפה נשלחות נקודות לאורך המסלול ל-Open-Meteo ולשרת המפות.'),
     h('h2', { style: 'margin-top:16px' }, 'הטיולים שלי'),
     trips.length === 0 ? h('p', { class: 'muted' }, 'עדיין לא נטען מסלול.') : null,
-    ...trips.map((t) => {
-      const d = derive(t, settings);
-      return h('a', { class: 'card trip-link', href: `#/trip/${t.id}` },
-        h('b', {}, t.name),
-        h('div', { class: 'muted' }, num(`${km(d.totalM)} ק"מ`), d.hasEle ? [' · ', num(`↑${fmt(d.ascent)} מ׳`)] : null, ' · יציאה ', fmtDayTime(t.plan.departUtc, t.tz),
-          t.forecast ? ` · תחזית ${fmtAge(Date.now() - t.forecast.fetchedAt)}` : ' · אין תחזית',
-          packIds.has(t.id) ? ' · מפה שמורה לאופליין' : ''));
-    }),
+    ...(() => {
+      const card = (t: Trip) => {
+        const d = derive(t, settings);
+        return h('a', { class: 'card trip-link', href: `#/trip/${t.id}` },
+          h('b', {}, t.name),
+          h('div', { class: 'muted' }, num(`${km(d.totalM)} ק"מ`), d.hasEle ? [' · ', num(`↑${fmt(d.ascent)} מ׳`)] : null, ' · יציאה ', fmtDayTime(t.plan.departUtc, t.tz),
+            t.forecast ? ` · תחזית ${fmtAge(Date.now() - t.forecast.fetchedAt)}` : ' · אין תחזית',
+            packIds.has(t.id) ? ' · מפה שמורה לאופליין' : ''));
+      };
+      const groups = groupByFolder(trips);
+      // בלי תיקיות בכלל: רשימה רגילה, כמו קודם
+      if (!groups.some((g) => g.folder)) return trips.map(card);
+      const closed = new Set<string>(JSON.parse(localStorage.getItem('tw-folders-closed') || '[]'));
+      return groups.map((g) => {
+        const det = h('details', { class: 'folder' },
+          h('summary', {}, h('span', {}, g.folder ? `📁 ${g.folder}` : 'בלי תיקייה'), h('span', { class: 'muted' }, ` (${g.items.length})`)),
+          ...g.items.map(card),
+          g.folder ? h('div', { class: 'row', style: 'margin-bottom:10px' },
+            h('button', { class: 'grow', onclick: async () => {
+              const name = cleanFolder(prompt('שם חדש לתיקייה:', g.folder));
+              if (!name || name === g.folder) return;
+              for (const t of g.items) await putTrip({ ...t, folder: name });
+              route();
+            } }, 'שנה שם תיקייה'),
+            h('button', { class: 'grow', onclick: async () => {
+              if (!confirm(`לבטל את התיקייה "${g.folder}"? הטיולים שבה לא יימחקו, רק יעברו ל"בלי תיקייה".`)) return;
+              for (const t of g.items) await putTrip({ ...t, folder: undefined });
+              route();
+            } }, 'בטל תיקייה')) : null);
+        det.open = !closed.has(g.folder);
+        det.addEventListener('toggle', () => {
+          if (det.open) closed.delete(g.folder); else closed.add(g.folder);
+          localStorage.setItem('tw-folders-closed', JSON.stringify([...closed]));
+        });
+        return det;
+      });
+    })(),
     tracks.length ? h('h2', { style: 'margin-top:16px' }, 'הקלטות') : null,
     ...tracks.map(trackCard),
     h('a', { class: 'btn block', href: '#/maps', style: 'margin:12px 0' }, 'מפות שמורות והורדת מפת ישראל'),
@@ -859,6 +889,15 @@ async function viewTrip(id: string) {
         await putTrip(trip);
         route();
       } }, 'שנה שם'),
+      h('button', { class: 'grow', onclick: async () => {
+        const names = folderNames(await listTrips());
+        const list = names.length ? `תיקיות קיימות: ${names.join(', ')}.\n` : '';
+        const ans = prompt(`${list}שם התיקייה לטיול הזה (שם חדש יוצר תיקייה; ריק = בלי תיקייה):`, trip.folder ?? '');
+        if (ans === null) return;
+        trip.folder = cleanFolder(ans) || undefined;
+        await putTrip(trip);
+        route();
+      } }, trip.folder ? `📁 ${trip.folder}` : 'העבר לתיקייה'),
       h('button', { class: 'grow', onclick: async () => {
         if (!confirm('להפוך את כיוון המסלול? נקודת הסיום תהפוך להתחלה. התחזית השמורה תימחק, וצריך יהיה ללחוץ "עדכן תחזית" מחדש.')) return;
         await putTrip(reverseTrip(trip));

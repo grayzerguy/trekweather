@@ -127,3 +127,22 @@ describe('reverseTrip', () => {
     expect(reverseTrip(r).lat).toEqual(trip.lat);
   });
 });
+
+import { cleanFolder, folderNames, groupByFolder } from '../src/folders';
+
+describe('trip folders', () => {
+  const trips: { id: number; folder?: string }[] = [{ id: 1, folder: 'נגב' }, { id: 2 }, { id: 3, folder: ' גליל ' }, { id: 4, folder: 'נגב' }, { id: 5, folder: '' }];
+  it('groups by folder in alphabetical order with unfiled trips last, keeping order inside a group', () => {
+    const g = groupByFolder(trips);
+    expect(g.map((x) => x.folder)).toEqual(['גליל', 'נגב', '']);
+    expect(g[1].items.map((t) => t.id)).toEqual([1, 4]);
+    expect(g[2].items.map((t) => t.id)).toEqual([2, 5]);
+    expect(folderNames(trips)).toEqual(['גליל', 'נגב']);
+    expect(groupByFolder([{ id: 1 } as { id: number; folder?: string }])).toEqual([{ folder: '', items: [{ id: 1 }] }]);
+  });
+  it('cleans folder names', () => {
+    expect(cleanFolder('  חו"ל \n 2027 ')).toBe('חו"ל 2027');
+    expect(cleanFolder(null)).toBe('');
+    expect(cleanFolder('x'.repeat(100))).toHaveLength(40);
+  });
+});

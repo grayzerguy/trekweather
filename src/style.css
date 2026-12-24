@@ -198,3 +198,7 @@ button.small { min-height: 40px; padding: 6px 12px; }
 .place-pin { display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; }
 .place-pin span { order: -1; white-space: nowrap; background: rgba(255,255,255,.94); color: #222; font-weight: 700; font-size: 0.9rem; padding: 1px 7px; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
 .place-pin i { width: 20px; height: 20px; border-radius: 50% 50% 50% 0; background: #c2185b; border: 3px solid #fff; transform: rotate(-45deg); box-shadow: 0 1px 5px rgba(0,0,0,.5); margin-bottom: 5px; }
+
+/* תיקיות טיולים */
+details.folder { margin-bottom: 10px; }
+details.folder > summary { font-weight: 800; font-size: 1.1rem; padding: 10px 4px; cursor: pointer; border-bottom: 2px solid var(--line); margin-bottom: 8px; }

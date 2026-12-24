@@ -41,6 +41,8 @@ export type ElevationSource = 'gpx' | 'gpx-partial' | 'copernicus' | 'none';
 export interface Trip {
   id: string;
   name: string;
+  /** תיקייה ברשימת הטיולים; ריק או חסר = בלי תיקייה */
+  folder?: string;
   createdAt: number;
   lat: number[];
   lon: number[];
