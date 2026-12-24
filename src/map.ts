@@ -125,7 +125,12 @@ async function buildStyle(): Promise<{ style: any; fromCache: boolean }> {
       paint: { 'text-color': '#6b4423', 'text-halo-color': 'rgba(255,255,255,0.85)', 'text-halo-width': 1.2 } },
   ];
   const layers: any[] = style.layers ?? [];
-  const firstLine = layers.findIndex((l) => l.type === 'line');
+  // התבליט וקווי הגובה מעל כל מילויי השטח (חול, יער, שמורות) ומתחת לדרכים.
+  // מילוי החול בסגנון המקורי אטום, ובמדבר הוא כיסה את התבליט כולו; כאן הוא שקוף למחצה.
+  const sand = layers.find((l) => l.id === 'landcover_sand');
+  if (sand) sand.paint = { ...sand.paint, 'fill-color': 'rgba(247, 239, 195, 0.45)' };
+  const firstRoad = layers.findIndex((l) => l['source-layer'] === 'transportation' || l['source-layer'] === 'aeroway');
+  const firstLine = firstRoad >= 0 ? firstRoad : layers.findIndex((l) => l.type === 'line');
   layers.splice(firstLine < 0 ? layers.length : firstLine, 0, ...terrain);
 
   // מראה של מפת טיולים: שבילי הליכה ודרכי עפר בולטים (בסגנון המקורי הם לבנים וכמעט לא נראים)
