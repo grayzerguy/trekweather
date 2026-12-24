@@ -1,4 +1,5 @@
 /** כרטיס "תכנון": אור וחושך, אל-חזור, מתי לצאת, ציוד, שינויים בתחזית, נקודות בדרך ואיכות אוויר */
+import { demSampler, exposureAlong, exposureSummary, type ExposureSummary } from './terrain';
 import { h, km, set } from './dom';
 import { fmtAge, fmtDay, fmtDayTime, fmtDuration, fmtTime, localParts, localToUtc } from './tz';
 import { avalancheService, darkSections, dayLight, forecastChanges, gearList, moonAt, rankDepartures, stormStart, turnaround, type DepartureOption } from './planning';
@@ -32,8 +33,11 @@ export interface PlanState {
   rankBusy: boolean;
   poiMsg: string;
   poiBusy: boolean;
+  shade: { forDepart: number; sum: ExposureSummary } | null;
+  shadeMsg: string;
+  shadeBusy: boolean;
 }
-export const newPlanState = (): PlanState => ({ ranking: null, rankMsg: '', rankBusy: false, poiMsg: '', poiBusy: false });
+export const newPlanState = (): PlanState => ({ ranking: null, rankMsg: '', rankBusy: false, poiMsg: '', poiBusy: false, shade: null, shadeMsg: '', shadeBusy: false });
 
 export function renderPlanning(box: HTMLElement, ctx: PlanCtx, st: PlanState): void {
   const { trip, d, a, settings } = ctx;
@@ -52,6 +56,29 @@ export function renderPlanning(box: HTMLElement, ctx: PlanCtx, st: PlanState): v
   const beforeDuskMin = endDay.dusk == null ? null : Math.round((endDay.dusk - end) / 60000);
   const tm = (t: number | null) => (t == null ? 'אין' : fmtTime(t, tz));
   const moon = moonAt(trip.lat[n], trip.lon[n], endDay.dusk ?? end);
+  // צל ושמש: לפי בקשה בלבד, כי החישוב מוריד אריחי גובה
+  const shadeFresh = st.shade && st.shade.forDepart === trip.plan.departUtc ? st.shade.sum : null;
+  const shadeBtn = h('button', { disabled: st.shadeBusy, onclick: async () => {
+    st.shadeBusy = true; st.shadeMsg = ''; rerender();
+    try {
+      const step = Math.max(1, Math.round(trip.lat.length / 120));
+      const idx: number[] = [];
+      for (let i = 0; i < trip.lat.length; i += step) idx.push(i);
+      const { fetchDemTile } = await import('./map');
+      const exp = await exposureAlong(idx.map((i) => ({ lat: trip.lat[i], lon: trip.lon[i], t: arrive[i] })), demSampler(fetchDemTile));
+      st.shade = { forDepart: trip.plan.departUtc, sum: exposureSummary(idx.map((i) => d.dist[i]).concat(d.totalM), exp) };
+    } catch {
+      st.shadeMsg = navigator.onLine === false ? 'אין רשת, ונתוני הגובה של האזור אינם שמורים בטלפון. לא חושב.' : 'טעינת נתוני הגובה נכשלה. לא חושב.';
+    }
+    st.shadeBusy = false; rerender();
+  } }, st.shadeBusy ? 'מחשב…' : shadeFresh ? 'חשב שוב צל ושמש' : 'חשב צל ושמש לאורך המסלול');
+  const pct = (m: number) => `${Math.round((m / Math.max(1, d.totalM)) * 100)}%`;
+  const shadeBox = h('div', {},
+    shadeFresh ? h('p', {}, h('b', {}, 'לפי שעות ההגעה: '), `${pct(shadeFresh.sunM)} מהמסלול בשמש ישירה, ${pct(shadeFresh.shadeM)} בצל ההרים${shadeFresh.nightM > 0 ? `, ${pct(shadeFresh.nightM)} אחרי השקיעה` : ''}.`,
+      shadeFresh.longestSun ? ` הקטע הרצוף הארוך ביותר בשמש: ק"מ \u2066${km(shadeFresh.longestSun.fromM)}–${km(shadeFresh.longestSun.toM)}\u2069.` : '') : null,
+    st.shadeMsg ? h('p', { class: 'err' }, st.shadeMsg) : null,
+    shadeBtn,
+    h('p', { class: 'muted small' }, 'צל מטופוגרפיה בלבד, עד 6 ק"מ לכיוון השמש, מנתוני גובה ברזולוציה של עשרות מטרים. בלי עננים, עצים וקירות קניון צרים. "בשמש" אינו מדד לעומס החום; לזה יש את התחזית.'));
   const light = section('אור וחושך', dark.length > 0,
     h('p', {}, `ביום היציאה (${fmtDay(trip.plan.departUtc, tz)}): זריחה ${tm(startDay.sunrise)}, שקיעה ${tm(startDay.sunset)}.`),
     h('p', {}, `ביום הסיום: שקיעה ${tm(endDay.sunset)}, חשכה ${tm(endDay.dusk)}. סיום מתוכנן ${fmtTime(end, tz)}`,
@@ -60,6 +87,7 @@ export function renderPlanning(box: HTMLElement, ctx: PlanCtx, st: PlanState): v
       ? h('div', { class: 'nav-wx lv1' }, h('b', {}, `${darkMin} דקות הליכה בחושך: `), dark.map((s) => `ק"מ \u2066${km(s.fromM)}–${km(s.toM)}\u2069 (${fmtTime(s.fromT, tz)}–${fmtTime(s.toT, tz)})`).join(', '), '.')
       : h('p', {}, 'לפי התוכנית כל המסלול באור.'),
     h('p', {}, `ירח בערב הסיום: ${Math.round(moon.fraction * 100)}% מואר, ${moon.altitude > 0 ? `${Math.round(moon.altitude)}° מעל האופק בתחילת החשכה` : 'מתחת לאופק בתחילת החשכה'}. `, moon.bright ? 'בשמיים בהירים הוא נותן אור של ממש, אבל לא מחליף פנס.' : 'אל תבנה על אור ירח.'),
+    shadeBox,
     h('p', { class: 'muted small' }, '"חשכה" כאן היא סוף הדמדומים האזרחיים (השמש 6° מתחת לאופק). בקניון או ביער חשוך מוקדם יותר. החישוב אסטרונומי ואינו תלוי בתחזית.'));
 
   // ---------- שעת אל-חזור ----------

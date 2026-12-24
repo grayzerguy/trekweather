@@ -37,9 +37,9 @@ export interface Settings {
   peakLevelsMinEle: number;
   models: string[];
   /** שכבות המפה המוצגות */
-  layers: { hillshade: boolean; contours: boolean; trails: boolean };
+  layers: { hillshade: boolean; contours: boolean; trails: boolean; slope?: boolean };
   /** ניווט: סף ההתראה על ירידה מהמסלול (מ'), צליל, מסך דלוק, הפעלת מיקום בפתיחה, וסיבוב המפה לכיוון ההליכה */
-  nav: { offRouteM: number; sound: boolean; keepAwake: boolean; autoGps: boolean; headingUp: boolean };
+  nav: { offRouteM: number; sound: boolean; keepAwake: boolean; autoGps: boolean; headingUp: boolean; dark?: boolean };
   thresholds: Thresholds;
 }
 

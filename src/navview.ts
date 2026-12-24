@@ -8,8 +8,9 @@ import { parseGpx } from './gpx';
 import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
 import { createMap, type RouteMap } from './map';
 import { addFix, compassName, OffRouteMonitor, OFF_ROUTE_DEFAULTS, recentSpeedKmh, remaining, smoothAngle, trackStats, trackToGpx, type GpsFix, type Track, JumpDetector } from './nav';
-import { drawProfile, effortLegend } from './profile';
-import { derive, tripFromGpx, type Derived } from './route';
+import { drawProfile, effortLegend, slopeLegend } from './profile';
+import { derive, reverseTrip, tripFromGpx, type Derived } from './route';
+import { areaAt } from './areas';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import type { Settings } from './settings';
 import { getTrip, listTracks, putTrack, putTrip } from './store';
@@ -72,6 +73,12 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   const jumps = new JumpDetector();
   let suspect = false;
   let lastJump: { distM: number; dtS: number; at: number } | null = null;
+  /** מיקום שסומן ידנית על המפה: כל עוד הוא פעיל, קריאות ה-GPS אינן מוצגות */
+  let manual = false;
+  let picking = false;
+  /** שם השטח הצבאי (לפי OpenStreetMap) שהמיקום נמצא בו, '' כשאין שם, null כשמחוץ */
+  let milNow: string | null = null;
+  let milRoute = '';
   const monitor = new OffRouteMonitor({ ...OFF_ROUTE_DEFAULTS, thresholdM: settings.nav.offRouteM });
 
   // הקלטה שלא נסגרה (האפליקציה נסגרה באמצע): ממשיכים אותה אם היא מהשעות האחרונות, אחרת סוגרים
@@ -87,6 +94,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
 
   // ---------- מבנה המסך ----------
   const mapEl = h('div', { id: 'map', dir: 'ltr' });
+  mapEl.classList.toggle('navdark', !!settings.nav.dark);
   const alertBox = h('div', { class: 'nav-alert hidden', role: 'alert' });
   const noteBox = h('div', { class: 'nav-note hidden', role: 'status' });
   const summary = h('div', { class: 'nav-summary' });
@@ -237,11 +245,15 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   function onPosition(pos: GeolocationPosition) {
     if (disposed) return;
     const c = pos.coords;
-    fix = { lat: c.latitude, lon: c.longitude, accuracyM: c.accuracy, ele: c.altitude != null && Number.isFinite(c.altitude) ? c.altitude : null, at: pos.timestamp || Date.now() };
+    const raw: GpsFix = { lat: c.latitude, lon: c.longitude, accuracyM: c.accuracy, ele: c.altitude != null && Number.isFinite(c.altitude) ? c.altitude : null, at: pos.timestamp || Date.now() };
     gpsError = '';
-    const jr = jumps.update(fix);
+    const jr = jumps.update(raw);
     suspect = jr.suspect;
     if (jr.jump) { lastJump = { ...jr.jump, at: Date.now() }; beep(2, 300); }
+    // מיקום ידני פעיל: ה-GPS אינו מוצג. מיקום חשוד: הנקודה הכחולה נשארת במקום האחרון שנחשב אמין
+    if (manual || (suspect && fix)) return render();
+    fix = raw;
+    checkMilitary();
     fixes.push(fix);
     if (fixes.length > 40) fixes.shift();
     if (c.heading != null && Number.isFinite(c.heading) && (c.speed ?? 0) > 0.7) course = smoothAngle(course, c.heading, 0.5);
@@ -268,6 +280,32 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     map?.setPosition({ lat: fix.lat, lon: fix.lon, accuracyM: fix.accuracyM, onRoute: near && near.offM > 15 ? { lat: near.lat, lon: near.lon } : null }, follow);
     applyHeading();
     render();
+  }
+  function checkMilitary() {
+    if (!fix || !map) return;
+    const hit = areaAt(fix.lat, fix.lon, map.militaryAreas());
+    if (hit != null && milNow == null) beep(2, 440);
+    milNow = hit;
+  }
+  function onMapClick(lat: number, lon: number) {
+    if (!picking) return;
+    picking = false;
+    manual = true;
+    suspect = false;
+    fix = { lat, lon, accuracyM: 0, ele: null, at: Date.now() };
+    near = trip && d ? nearestOnRoute(trip.lat, trip.lon, d.dist, lat, lon) : null;
+    follow = false;
+    map?.setPosition({ lat, lon, accuracyM: 0, onRoute: near && near.offM > 15 ? { lat: near.lat, lon: near.lon } : null }, false);
+    checkMilitary();
+    render();
+  }
+  async function onBacktrack() {
+    if (!rec || rec.lat.length < 2) return;
+    flushRec();
+    const id = await trackToTrip({ ...rec, name: `חזרה: ${rec.name}` }, settings);
+    const t = await getTrip(id);
+    if (t) await putTrip(reverseTrip(t));
+    location.hash = `#/nav/${id}`;
   }
   function flushRec() {
     if (!rec) return;
@@ -370,11 +408,14 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       set(alertBox, `ירדת מהמסלול: ${dist(near.offM)} ממנו`, h('div', { class: 'sub' }, 'הקו המקווקו במפה מוביל לנקודה הקרובה במסלול.'));
     } else alertBox.classList.add('hidden');
     const jumpText = lastJump && (suspect || now - lastJump.at < 600000)
-      ? `${suspect ? 'המיקום קפץ' : `ב-${fmtTime(lastJump.at, trip?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone)} המיקום קפץ`} ${dist(lastJump.distM)} בתוך ${Math.round(lastJump.dtS)} שניות. ייתכן שיבוש GPS: אל תסמוך על הנקודה הכחולה, והשווה לשטח ולמפה.${suspect ? ' ההקלטה והתראת הירידה מהמסלול מושהות.' : ''}`
+      ? `${suspect ? 'המיקום קפץ' : `ב-${fmtTime(lastJump.at, trip?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone)} המיקום קפץ`} ${dist(lastJump.distM)} בתוך ${Math.round(lastJump.dtS)} שניות. ייתכן שיבוש GPS: השווה לשטח ולמפה.${suspect ? ' הנקודה הכחולה נשארה במקום האחרון שנחשב אמין, וההקלטה והתראת הירידה מהמסלול מושהות. אפשר לסמן מיקום ידנית בלוח.' : ''}`
       : '';
     const wakeFail = settings.nav.keepAwake && watchId != null && wakeState !== 'on' && !wakeBusy && document.visibilityState === 'visible';
     const text0 = jumpText ? jumpText : stale ? `המיקום לא התעדכן כבר ${fmtDuration(now - fix!.at)}. ייתכן שאין קליטת GPS.` : fix && fix.accuracyM > 60 ? `דיוק המיקום נמוך (±${Math.round(fix.accuracyM)} מ׳). התראת ירידה מהמסלול מושהית.` : notice;
-    const text = text0 || (wakeFail ? 'המסך לא יישאר דלוק: כשהוא ייכבה, המעקב, ההתראות וההקלטה ייעצרו. בטל נעילה אוטומטית בהגדרות הטלפון.' : '');
+    const milText = milNow != null ? `אתה בשטח שמסומן ב-OpenStreetMap כשטח צבאי${milNow ? ` (${milNow})` : ''}. ייתכן שזה שטח אש שדורש תיאום. זו אינה השכבה הרשמית.` : '';
+    const text = picking ? 'גע במפה במקום שבו אתה נמצא.'
+      : manual ? 'מיקום ידני: הנקודה הכחולה היא המקום שסימנת, וה-GPS אינו מוצג. אין התראת ירידה מהמסלול ואין הקלטה. לחזרה: "חזור למיקום מה-GPS" בלוח.'
+      : text0 || milText || (wakeFail ? 'המסך לא יישאר דלוק: כשהוא ייכבה, המעקב, ההתראות וההקלטה ייעצרו. בטל נעילה אוטומטית בהגדרות הטלפון.' : '');
     noteBox.classList.toggle('hidden', !text);
     noteBox.textContent = text;
   }
@@ -432,6 +473,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       const st = trackStats(rec);
       parts.push(h('div', { class: 'nav-rec' }, h('b', {}, '● מקליט'), ` ${dist(st.distanceM)} · ${fmtDuration(st.elapsedMs)}`, st.ascentM != null ? ` · ↑${fmt(st.ascentM)} מ׳ (GPS)` : '',
         h('div', { class: 'muted small' }, 'ההקלטה נעצרת כשהמסך כבוי או כשהאפליקציה ברקע, ואז נוצר בה קו ישר על פני הפער.'),
+        rec.lat.length >= 2 ? h('button', { class: 'block', style: 'margin-top:8px', onclick: () => void onBacktrack() }, '↩ חזור על עקבותיי') : null,
         h('button', { class: 'danger', style: 'margin-top:8px', onclick: () => onRecord() }, 'עצור ושמור הקלטה')));
     } else if (savedTrack) {
       const t = savedTrack;
@@ -451,14 +493,20 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     const thr = h('select', { 'aria-label': 'סף התראת ירידה מהמסלול' }, ...[30, 50, 100, 200].map((m) => h('option', { value: String(m) }, `${m} מ׳`)));
     thr.value = String(settings.nav.offRouteM);
     thr.addEventListener('change', () => { settings.nav.offRouteM = +thr.value; (monitor as any).opts.thresholdM = +thr.value; save(); });
-    const layer = (key: 'hillshade' | 'contours' | 'trails', label: string) => toggle(label, settings.layers[key], (v) => { settings.layers[key] = v; map?.setLayers(settings.layers); save(); });
+    const layer = (key: 'hillshade' | 'contours' | 'trails' | 'slope', label: string) => toggle(label, !!settings.layers[key], (v) => { settings.layers[key] = v; map?.setLayers(settings.layers); save(); renderDetails(); });
     parts.push(
-      h('div', { class: 'toggles' }, layer('hillshade', 'תבליט'), layer('contours', 'קווי גובה'), layer('trails', 'שבילים מסומנים')),
+      h('div', { class: 'toggles' }, layer('hillshade', 'תבליט'), layer('contours', 'קווי גובה'), layer('trails', 'שבילים מסומנים'), layer('slope', 'שיפועים תלולים')),
+      settings.layers.slope ? slopeLegend() : null,
       radarCtl.el,
       h('div', { class: 'toggles' },
         trip ? h('label', {}, 'התראת ירידה מהמסלול מעל ', thr) : null,
+        toggle('מפה כהה (פחות סנוור, חוסך סוללה במסך OLED)', !!settings.nav.dark, (v) => { settings.nav.dark = v; mapEl.classList.toggle('navdark', v); save(); }),
         toggle('צליל התראה', settings.nav.sound, (v) => { settings.nav.sound = v; if (v) unlockAudio(); save(); }),
         wakeState === 'unsupported' ? null : toggle('השאר מסך דלוק', settings.nav.keepAwake, (v) => { settings.nav.keepAwake = v; save(); if (v) void acquireWake(); else releaseWake(); })),
+      manual
+        ? h('button', { class: 'block', style: 'margin-bottom:8px', onclick: () => { manual = false; fix = null; near = null; map?.setPosition(null); notice = ''; render(); } }, 'חזור למיקום מה-GPS')
+        : h('button', { class: 'block', style: 'margin-bottom:8px', onclick: () => { picking = true; expanded = false; render(); } }, 'סמן ידנית איפה אני (כשה-GPS לא אמין)'),
+      milRoute ? h('p', { class: 'warn small' }, milRoute) : null,
       watchId != null ? h('button', { class: 'block', onclick: () => { stopGps(); fix = null; near = null; map?.setPosition(null); map?.setHeading(null); render(); } }, 'הפסק מיקום (חוסך סוללה)') : null,
       h('p', { class: 'muted small' },
         wakeState === 'on' ? 'המסך נשאר דלוק כל עוד המסך הזה פתוח. ' : wakeState === 'unsupported' ? 'הדפדפן הזה לא מאפשר להשאיר את המסך דלוק; בטל נעילה אוטומטית בהגדרות הטלפון. ' : settings.nav.keepAwake && watchId != null ? 'לא הצלחתי להשאיר את המסך דלוק. בטל נעילה אוטומטית בהגדרות הטלפון (תצוגה ובהירות ← נעילה אוטומטית ← אף פעם). ' : '',
@@ -492,6 +540,19 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     (text) => { notice = text; render(); setTimeout(() => { if (notice === text) { notice = ''; render(); } }, 10000); },
     { nav: true, center, zoom: center ? 13 : undefined });
   if (disposed) { map?.destroy(); return () => {}; }
+  map?.onClick(onMapClick);
+  map?.whenIdle(() => {
+    if (disposed || !map || !trip || !d) return;
+    // בדיקה חד-פעמית של המסלול מול השטחים הצבאיים שבאריחים שנטענו (רק מה שבתצוגה)
+    const areas = map.militaryAreas();
+    if (!areas.length) return;
+    const step = Math.max(1, Math.floor(trip.lat.length / 400));
+    for (let i = 0; i < trip.lat.length; i += step) {
+      const hit = areaAt(trip.lat[i], trip.lon[i], areas);
+      if (hit != null) { milRoute = `המסלול עובר בשטח שמסומן ב-OpenStreetMap כשטח צבאי${hit ? ` (${hit})` : ''}, החל מק"מ ${km(d.dist[i])} בערך. בדוק אם נדרש תיאום. זו אינה השכבה הרשמית של שטחי האש.`; break; }
+    }
+    if (milRoute) { if (!notice) notice = milRoute; render(); }
+  });
   map?.onUserMove(() => { if (follow) { follow = false; renderFabs(); } });
   map?.onRotate((b) => { mapBearing = b; renderFabs(); });
   map?.setRisk(a?.points ?? null);

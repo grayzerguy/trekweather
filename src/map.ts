@@ -9,6 +9,7 @@ import type { Trails } from './trails';
 import { indexAtDistance } from './geo';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import { cachedFetch, freshJson } from './mapcache';
+import { slopeRgba, type Dem } from './terrain';
 import { DEM_MAXZOOM, DEM_MINZOOM, DEM_TILES, MAP_MINZOOM, STYLE_URL } from './offline';
 import { extraRegionIds, hasLocalBase, openRegion, REGION_BOUNDS, regionBaseTile, regionTrailTile } from './regionmap';
 
@@ -54,6 +55,17 @@ function setupProtocols() {
       return { data: await res.blob() };
     },
   });
+  // הצללת שיפועים: מחשבים את השיפוע מאריח הגובה ומחזירים תמונת PNG שקופה עם צבע במדרונות התלולים
+  maplibregl.addProtocol('twslope', async (params, abort) => {
+    const m = /^twslope:\/\/(\d+)\/(\d+)\/(\d+)$/.exec(params.url);
+    if (!m) throw new Error('bad slope url');
+    const t = await dem!.manager.fetchAndParseTile(+m[1], +m[2], +m[3], abort);
+    const c = document.createElement('canvas');
+    c.width = t.width; c.height = t.height;
+    c.getContext('2d')!.putImageData(new ImageData(slopeRgba(t, +m[1], +m[3]) as any, t.width, t.height), 0, 0);
+    const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('png'))), 'image/png'));
+    return { data: await blob.arrayBuffer() };
+  });
   maplibregl.addProtocol(dem.sharedDemProtocolId, dem.sharedDemProtocolV4);
   maplibregl.addProtocol(dem.contourProtocolId, dem.contourProtocolV4);
 }
@@ -62,6 +74,8 @@ export interface Layers {
   hillshade: boolean;
   contours: boolean;
   trails: boolean;
+  /** הצללת שיפועים תלולים (מעל 27°), מחושבת בטלפון מנתוני הגובה */
+  slope?: boolean;
 }
 
 export interface Position {
@@ -93,6 +107,10 @@ export interface RouteMap {
   setRadar(r: RadarView | null): void;
   /** טיוטת מסלול בתכנון: הקו ונקודות העיגון, [lon, lat] */
   setDraft(line: [number, number][], anchors: [number, number][]): void;
+  /** שטחים שמסומנים כצבאיים ב-OpenStreetMap, מתוך אריחי המפה שנטענו כרגע בלבד */
+  militaryAreas(): import('./areas').AreaFeature[];
+  /** נקרא פעם אחת כשהמפה סיימה לטעון ולצייר */
+  whenIdle(cb: () => void): void;
   /** נקרא בלחיצה על המפה (לא בגרירה) */
   onClick(cb: (lat: number, lon: number) => void): void;
   /** מסמן מקום שנבחר בחיפוש ומתמקד בו; null מסיר את הסימון */
@@ -136,6 +154,7 @@ async function buildStyle(): Promise<{ style: any; fromCache: boolean }> {
     type: 'raster-dem', tiles: [dem!.sharedDemProtocolUrl], tileSize: 512, encoding: 'terrarium', minzoom: DEM_MINZOOM, maxzoom: DEM_MAXZOOM,
     attribution: '<a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">© Mapterhorn</a>',
   };
+  style.sources.slope = { type: 'raster', tiles: ['twslope://{z}/{x}/{y}'], tileSize: 512, minzoom: Math.max(DEM_MINZOOM, 10), maxzoom: Math.min(DEM_MAXZOOM, 13) };
   style.sources.contours = {
     type: 'vector', minzoom: 12, maxzoom: 13,
     tiles: [dem!.contourProtocolUrl({ thresholds: { 12: [50, 250], 13: [20, 100] }, elevationKey: 'ele', levelKey: 'level', contourLayer: 'contours' })],
@@ -143,6 +162,7 @@ async function buildStyle(): Promise<{ style: any; fromCache: boolean }> {
   const terrain = [
     { id: 'tw-hillshade', type: 'hillshade', source: 'dem', minzoom: DEM_MINZOOM,
       paint: { 'hillshade-exaggeration': 0.4, 'hillshade-shadow-color': '#3d3324', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#5a4a32' } },
+    { id: 'tw-slope', type: 'raster', source: 'slope', minzoom: 10, layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.5, 'raster-fade-duration': 0 } },
     { id: 'tw-contour', type: 'line', source: 'contours', 'source-layer': 'contours', minzoom: 12,
       paint: { 'line-color': '#8a5a2b', 'line-opacity': 0.55, 'line-width': ['match', ['get', 'level'], 1, 1.2, 0.5] } },
     { id: 'tw-contour-label', type: 'symbol', source: 'contours', 'source-layer': 'contours', minzoom: 13, filter: ['>', ['get', 'level'], 0],
@@ -330,6 +350,7 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
   const applyLayers = () => {
     const vis = (id: string, on: boolean) => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
     vis('tw-hillshade', layers.hillshade);
+    vis('tw-slope', !!layers.slope);
     vis('tw-contour', layers.contours);
     vis('tw-contour-label', layers.contours);
     for (const id of ['trails-case', 'trails-line', 'trails-label', 'hike-trail-case', 'hike-trail', 'hike-trail-label', 'hike-poi', 'hike-poi-label', 'hike-parking', 'hike-way-track', 'hike-way-path']) vis(id, layers.trails);
@@ -514,6 +535,17 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     onClick(cb) {
       map.on('click', (e) => cb(e.lngLat.lat, e.lngLat.lng));
     },
+    militaryAreas() {
+      try {
+        if (!map.getSource('hike')) return [];
+        return map.querySourceFeatures('hike', { sourceLayer: 'area', filter: ['==', ['get', 'kind'], 'military'] }).map((f) => ({ geometry: f.geometry as any, properties: f.properties }));
+      } catch {
+        return [];
+      }
+    },
+    whenIdle(cb) {
+      map.once('idle', cb);
+    },
     showPlace(p) {
       placeMarker?.remove();
       placeMarker = null;
@@ -542,4 +574,10 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
       map.remove();
     },
   };
+}
+
+/** אריח גובה מפוענח (מהמטמון או מהרשת), לחישובים שמחוץ למפה */
+export async function fetchDemTile(z: number, x: number, y: number): Promise<Dem> {
+  setupProtocols();
+  return dem!.manager.fetchAndParseTile(z, x, y, new AbortController());
 }

@@ -181,3 +181,25 @@ describe('effort colouring of the elevation profile', () => {
     expect(effortSegments([0, 100, 200], [NaN, NaN, NaN]).map((s) => s.id)).toEqual(['flat']);
   });
 });
+
+import { areaAt, pointInGeometry } from '../src/areas';
+
+describe('point in area', () => {
+  const sq = (x: number, y: number, s: number) => [[x, y], [x + s, y], [x + s, y + s], [x, y + s], [x, y]];
+  const poly = { type: 'Polygon', coordinates: [sq(35, 31, 1), sq(35.4, 31.4, 0.2)] };
+  it('handles polygons with holes and multipolygons', () => {
+    expect(pointInGeometry(35.1, 31.1, poly)).toBe(true);
+    expect(pointInGeometry(35.5, 31.5, poly)).toBe(false); // בתוך החור
+    expect(pointInGeometry(36.5, 31.5, poly)).toBe(false);
+    const multi = { type: 'MultiPolygon', coordinates: [[sq(34, 30, 0.1)], [sq(35, 31, 1)]] };
+    expect(pointInGeometry(34.05, 30.05, multi)).toBe(true);
+    expect(pointInGeometry(34.5, 30.5, multi)).toBe(false);
+    expect(pointInGeometry(35, 31, { type: 'LineString', coordinates: [] })).toBe(false);
+  });
+  it('returns the area name, an empty string for unnamed areas, and null outside', () => {
+    const fs = [{ geometry: poly, properties: { name: 'שטח 100' } }, { geometry: { type: 'Polygon', coordinates: [sq(34, 30, 0.1)] }, properties: {} }];
+    expect(areaAt(31.1, 35.1, fs)).toBe('שטח 100');
+    expect(areaAt(30.05, 34.05, fs)).toBe('');
+    expect(areaAt(33, 33, fs)).toBeNull();
+  });
+});

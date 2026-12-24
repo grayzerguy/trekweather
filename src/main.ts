@@ -20,7 +20,7 @@ import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
 import { fmtBytes } from './tiles';
 import { fmtAge, fmtDay, fmtDayTime, fmtDuration, fmtTime, fromInputs, inputValues } from './tz';
 import { windDirName } from './meteo';
-import { drawProfile, effortLegend } from './profile';
+import { drawProfile, effortLegend, slopeLegend } from './profile';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import type { RouteMap } from './map';
 import { trackStats, type Track } from './nav';
@@ -642,9 +642,9 @@ async function viewTrip(id: string) {
   }
 
   function renderToggles() {
-    const box = (label: string, key: 'hillshade' | 'contours' | 'trails') => {
+    const box = (label: string, key: 'hillshade' | 'contours' | 'trails' | 'slope') => {
       const input = h('input', { type: 'checkbox' });
-      input.checked = settings.layers[key];
+      input.checked = !!settings.layers[key];
       input.addEventListener('change', async () => {
         settings.layers = { ...settings.layers, [key]: input.checked };
         await saveSettings(settings);
@@ -657,7 +657,8 @@ async function viewTrip(id: string) {
       });
       return h('label', {}, input, label);
     };
-    set(togglesBox, box('תבליט', 'hillshade'), box('קווי גובה', 'contours'), box('שבילים מסומנים', 'trails'),
+    set(togglesBox, box('תבליט', 'hillshade'), box('קווי גובה', 'contours'), box('שבילים מסומנים', 'trails'), box('שיפועים תלולים', 'slope'),
+      settings.layers.slope ? slopeLegend() : null,
       settings.layers.trails && inRegion ? h('span', { class: 'muted small' },
         regionReady ? 'שבילים מסומנים ונקודות עניין ממפת ישראל שבטלפון (OpenStreetMap). לא מאומת.' : 'שבילים מסומנים ונקודות עניין מ-OpenStreetMap, נטענים מהרשת. להורדה לטלפון: "מפות שמורות". לא מאומת.') : null,
       settings.layers.trails && trails ? h('span', { class: 'muted small' },

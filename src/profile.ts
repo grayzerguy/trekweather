@@ -1,5 +1,6 @@
 import { h } from './dom';
 import type { Derived } from './route';
+import { SLOPE_CLASSES } from './terrain';
 
 /** דרגות מאמץ לפי שיפוע השביל (באחוזים). עלייה תלולה וירידה תלולה שתיהן קשות. הספים הם בחירה של האפליקציה, לא תקן. */
 export const EFFORT = [
@@ -171,4 +172,10 @@ function niceStep(raw: number): number {
   const p = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1e-9))));
   const f = raw / p;
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+}
+
+/** מקרא שכבת השיפועים שעל המפה */
+export function slopeLegend(): HTMLElement {
+  return h('div', { class: 'effort-legend' }, h('span', {}, 'שיפוע המדרון:'), ...SLOPE_CLASSES.map((c) => h('span', {}, h('i', { style: `background:rgb(${c.rgb.join(',')});height:10px` }), h('span', { dir: 'ltr' }, c.label))),
+    h('span', {}, 'מחושב מנתוני גובה ברזולוציה של עשרות מטרים: מצוק קטן או מדרגה לא ייראו. אינו הערכת סיכון מפולות.'));
 }
