@@ -23,6 +23,14 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # קובצי המפה נבנים בנפרד (Build maps) ונשמרים ב-Release. מצורפים לאתר אחרי הבנייה, כך שאינם נכנסים ל-service worker.
+      - name: Add map files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist/maps
+          gh release download maps -D dist/maps -p '*.pmtiles' -p 'maps.json' || echo "no map release yet"
+          ls -la dist/maps
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

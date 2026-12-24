@@ -3,3 +3,5 @@ dist
 *.gpx
 *.local
 .DS_Store
+data/
+planetiler.jar

@@ -10,8 +10,10 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@mapbox/vector-tile": "^3.0.0",
     "@types/node": "^26.6.12",
     "jsdom": "^31.3.0",
+    "pbf": "^5.2.1",
     "typescript": "^7.1.2",
     "vite": "^6.4.6",
     "vitest": "^5.1.2"
@@ -19,6 +21,7 @@
   "dependencies": {
     "maplibre-contour": "^0.2.0",
     "maplibre-gl": "^6.23.1",
+    "pmtiles": "^4.5.0",
     "tz-lookup": "^6.1.25"
   }
 }
