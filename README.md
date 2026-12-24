@@ -131,7 +131,7 @@
 ## פרטיות
 
 אין שרת ואין חשבון. המסלולים נשמרים רק בטלפון (IndexedDB), עם ייצוא וייבוא לגיבוי. ב-repo אין מיקומים, קובצי GPX או סודות.
-כדי לקבל תחזית ומפה נשלחות קואורדינטות של נקודות לאורך המסלול ל-Open-Meteo, ובקשות לאריחים של אזור המסלול ל-OpenFreeMap ול-Mapterhorn. סימון השבילים מבקש מ-Overpass API את המלבן שסביב המסלול. לשרתי המפות נשלחת גם כתובת האפליקציה (Referer), כדי לזהות אותה כנדרש בתנאי השימוש. המיקום מ-GPS אינו נשלח לשום מקום.
+כדי לקבל תחזית ומפה נשלחות קואורדינטות של נקודות לאורך המסלול ל-Open-Meteo, ובקשות לאריחים של אזור המסלול ל-OpenFreeMap ול-Mapterhorn. סימון השבילים מבקש מ-Overpass API את המלבן שסביב המסלול. לשרתי המפות נשלחת גם כתובת האפליקציה (Referer), כדי לזהות אותה כנדרש בתנאי השימוש. כשהרדאר דלוק נשלחות בקשות לאריחים של האזור המוצג ל-LibreWXR או ל-RainViewer, ומרכז המפה נשלח ל-Open-Meteo לקבלת כיוון הרוח. שירות האזהרות ב-Cloudflare אינו מקבל מיקומים או מסלולים. המיקום מ-GPS אינו נשלח לשום מקום, אלא אם בחרת לשלוח אותו בעצמך (שיתוף, SMS מכרטיס החירום).
 
 ## פיתוח
 
@@ -149,7 +149,12 @@ npm run build   # בנייה ל-dist
 - תחזית: [Weather data by Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0), מודלים ECMWF IFS, NOAA GFS, DWD ICON. גבהים: Copernicus DEM GLO-90.
 - מפה: [OpenFreeMap](https://openfreemap.org) © [OpenMapTiles](https://www.openmaptiles.org/), נתונים מ-[OpenStreetMap](https://www.openstreetmap.org/copyright).
 - תבליט וקווי גובה: [© Mapterhorn](https://mapterhorn.com/attribution). סימון שבילים: OpenStreetMap (ODbL) דרך Overpass API.
-- [MapLibre GL JS](https://maplibre.org/), [maplibre-contour](https://github.com/onthegomap/maplibre-contour), tz-lookup.
+- אזהרות: השירות המטאורולוגי הישראלי. השמ"ט אינו אחראי לשימוש במידע ואינו צד לפרסום זה.
+- רדאר ועננים: [LibreWXR](https://github.com/JoshuaKimsey/LibreWXR) (CC BY 4.0; תמונת לוויין NOAA GMGSI), וגיבוי: [Weather data by RainViewer](https://www.rainviewer.com/).
+- איכות אוויר: Open-Meteo Air Quality, מודל CAMS (Copernicus Atmosphere Monitoring Service).
+- אגני ניקוז: מחושבים ממודל הגבהים של Mapterhorn. מפת ישראל: נתוני OpenStreetMap דרך [Geofabrik](https://download.geofabrik.de/), נבנית עם [Planetiler](https://github.com/onthegomap/planetiler).
+- פוש: [ntfy](https://ntfy.sh/). שמש וירח: [SunCalc](https://github.com/mourner/suncalc).
+- [MapLibre GL JS](https://maplibre.org/), [maplibre-contour](https://github.com/onthegomap/maplibre-contour), [PMTiles](https://github.com/protomaps/PMTiles), tz-lookup.
 
 התחזית היא הערכה ואינה תחליף לשיקול דעת, לאזהרות רשמיות ולבדיקה בשטח.
 
