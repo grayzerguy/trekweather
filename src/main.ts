@@ -165,7 +165,7 @@ async function viewTrip(id: string) {
 
   const bannerBox = h('div', {});
   const msgBox = h('div', {});
-  const mapEl = h('div', { id: 'map' });
+  const mapEl = h('div', { id: 'map', dir: 'ltr' });
   const statsBox = h('div', { class: 'card' });
   const canvas = h('canvas', { class: 'profile', role: 'img', 'aria-label': 'פרופיל גובה של המסלול' });
   const readout = h('div', { class: 'readout' }, 'גע בפרופיל כדי לראות גובה ושעת הגעה בנקודה.');

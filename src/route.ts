@@ -45,7 +45,7 @@ export function tripFromGpx(gpx: ParsedGpx, settings: Settings): Trip {
   const ele = keep.map((i) => gpx.points[i].ele ?? NaN);
   const known = ele.filter(Number.isFinite).length;
   const warnings = gpx.warnings.slice();
-  if (keep.length < gpx.points.length) warnings.push(`המסלול דולל מ-${gpx.points.length.toLocaleString('he')} ל-${keep.length.toLocaleString('he')} נקודות.`);
+  if (keep.length < gpx.points.length * 0.9) warnings.push(`המסלול דולל מ-${gpx.points.length.toLocaleString('he')} ל-${keep.length.toLocaleString('he')} נקודות.`);
   let tz = 'UTC';
   try {
     tz = routeTimeZone(lat[0], lon[0]);
