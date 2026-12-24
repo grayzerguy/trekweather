@@ -146,3 +146,38 @@ describe('trip folders', () => {
     expect(cleanFolder('x'.repeat(100))).toHaveLength(40);
   });
 });
+
+import { effortOf, effortSegments } from '../src/profile';
+
+describe('effort colouring of the elevation profile', () => {
+  it('classifies grades, with steep descents separate from steep climbs', () => {
+    expect(effortOf(0).id).toBe('flat');
+    expect(effortOf(-3).id).toBe('flat');
+    expect(effortOf(7).id).toBe('up');
+    expect(effortOf(14).id).toBe('hard');
+    expect(effortOf(25).id).toBe('steep');
+    expect(effortOf(-8).id).toBe('down');
+    expect(effortOf(-30).id).toBe('steep-down');
+  });
+  it('splits a route into merged segments by windowed grade and ignores point-to-point noise', () => {
+    const dist: number[] = [], ele: number[] = [];
+    for (let m = 0; m <= 3000; m += 25) {
+      dist.push(m);
+      const base = m <= 1000 ? 100 : m <= 2000 ? 100 + (m - 1000) * 0.2 : 300 - (m - 2000) * 0.08;
+      ele.push(base + (m % 50 === 0 ? 1 : -1)); // רעש של מטר
+    }
+    const segs = effortSegments(dist, ele);
+    // חלון שחוצה גבול בין קטעים יכול לקבל דרגת ביניים קצרה; הרעש לבדו לא יוצר קטעים
+    expect(segs.length).toBeLessThanOrEqual(6);
+    expect(segs[0].id).toBe('flat');
+    expect(segs[segs.length - 1].id).toBe('down');
+    const longest = (id: string) => Math.max(0, ...segs.filter((x) => x.id === id).map((x) => x.toM - x.fromM));
+    expect(longest('flat')).toBeGreaterThanOrEqual(850);
+    expect(longest('steep')).toBeGreaterThanOrEqual(700);
+    expect(longest('down')).toBeGreaterThanOrEqual(850);
+    expect(segs[0].fromM).toBe(0);
+    expect(segs[segs.length - 1].toM).toBe(3000);
+    expect(effortSegments([0], [5])).toEqual([]);
+    expect(effortSegments([0, 100, 200], [NaN, NaN, NaN]).map((s) => s.id)).toEqual(['flat']);
+  });
+});

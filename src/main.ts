@@ -20,7 +20,7 @@ import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
 import { fmtBytes } from './tiles';
 import { fmtAge, fmtDay, fmtDayTime, fmtDuration, fmtTime, fromInputs, inputValues } from './tz';
 import { windDirName } from './meteo';
-import { drawProfile } from './profile';
+import { drawProfile, effortLegend } from './profile';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import type { RouteMap } from './map';
 import { trackStats, type Track } from './nav';
@@ -871,7 +871,7 @@ async function viewTrip(id: string) {
     mapNote, mapEl, legend, togglesBox, radarCtl.el,
     gpsBox,
     statsBox,
-    h('div', { class: 'card' }, h('h2', {}, 'פרופיל גובה'), canvas, readout),
+    h('div', { class: 'card' }, h('h2', {}, 'פרופיל גובה'), canvas, d.hasEle ? effortLegend() : null, readout),
     planBox,
     refreshBtn, progress,
     h('div', { style: 'height:12px' }),

@@ -8,7 +8,7 @@ import { parseGpx } from './gpx';
 import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
 import { createMap, type RouteMap } from './map';
 import { addFix, compassName, OffRouteMonitor, OFF_ROUTE_DEFAULTS, recentSpeedKmh, remaining, smoothAngle, trackStats, trackToGpx, type GpsFix, type Track } from './nav';
-import { drawProfile } from './profile';
+import { drawProfile, effortLegend } from './profile';
 import { derive, tripFromGpx, type Derived } from './route';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import type { Settings } from './settings';
@@ -349,6 +349,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     const parts: (Node | null)[] = [];
     if (trip && d) {
       parts.push(canvas);
+      if (d?.hasEle) parts.push(effortLegend());
       if (fix && near) {
         const left = remaining(d.dist, d.ele, d.hasEle, near.alongM);
         const sp = recentSpeedKmh(fixes);

@@ -202,3 +202,8 @@ button.small { min-height: 40px; padding: 6px 12px; }
 /* תיקיות טיולים */
 details.folder { margin-bottom: 10px; }
 details.folder > summary { font-weight: 800; font-size: 1.1rem; padding: 10px 4px; cursor: pointer; border-bottom: 2px solid var(--line); margin-bottom: 8px; }
+
+/* מקרא צבעי המאמץ בפרופיל הגובה */
+.effort-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.85rem; color: var(--muted); margin: 4px 0 8px; }
+.effort-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.effort-legend i { width: 18px; height: 5px; border-radius: 3px; display: inline-block; }

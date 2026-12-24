@@ -1,4 +1,47 @@
+import { h } from './dom';
 import type { Derived } from './route';
+
+/** דרגות מאמץ לפי שיפוע השביל (באחוזים). עלייה תלולה וירידה תלולה שתיהן קשות. הספים הם בחירה של האפליקציה, לא תקן. */
+export const EFFORT = [
+  { id: 'steep-down', label: 'ירידה תלולה', color: '#7b1fa2', test: (g: number) => g < -15 },
+  { id: 'down', label: 'ירידה', color: '#1e88e5', test: (g: number) => g < -4 },
+  { id: 'flat', label: 'מישור', color: '#2e9d48', test: (g: number) => g <= 4 },
+  { id: 'up', label: 'עלייה מתונה', color: '#f2b500', test: (g: number) => g <= 10 },
+  { id: 'hard', label: 'עלייה קשה', color: '#ef6c00', test: (g: number) => g <= 18 },
+  { id: 'steep', label: 'עלייה תלולה', color: '#c62828', test: (_g: number) => true },
+] as const;
+
+export const effortOf = (gradePct: number) => EFFORT.find((e) => e.test(gradePct))!;
+
+export interface EffortSeg { fromM: number; toM: number; grade: number; color: string; id: string }
+
+/**
+ * מחלק את המסלול לקטעים לפי שיפוע ממוצע בחלונות של windowM מטרים, ומאחד קטעים סמוכים באותה דרגה.
+ * חלון ולא נקודה-לנקודה, כדי שרעש בגבהים לא יצבע את הקו בכל הצבעים.
+ */
+export function effortSegments(dist: number[], ele: number[], windowM = 150): EffortSeg[] {
+  const n = Math.min(dist.length, ele.length);
+  const out: EffortSeg[] = [];
+  if (n < 2) return out;
+  let i = 0;
+  while (i < n - 1) {
+    let j = i + 1;
+    while (j < n - 1 && dist[j] - dist[i] < windowM) j++;
+    const run = dist[j] - dist[i];
+    const grade = run > 0 && Number.isFinite(ele[i]) && Number.isFinite(ele[j]) ? ((ele[j] - ele[i]) / run) * 100 : 0;
+    const e = effortOf(grade);
+    const last = out[out.length - 1];
+    if (last && last.id === e.id) last.toM = dist[j];
+    else out.push({ fromM: dist[i], toM: dist[j], grade, color: e.color, id: e.id });
+    i = j;
+  }
+  return out;
+}
+
+/** מקרא צבעי המאמץ, להצגה מתחת לפרופיל */
+export function effortLegend(): HTMLElement {
+  return h('div', { class: 'effort-legend' }, ...EFFORT.map((e) => h('span', {}, h('i', { style: `background:${e.color}` }), e.label)));
+}
 
 export interface ProfileBand {
   fromM: number;
@@ -82,7 +125,20 @@ export function drawProfile(canvas: HTMLCanvasElement, d: Derived, bands: Profil
     if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
   }
   g.lineTo(X(total), Y(d.ele[n - 1]));
-  g.strokeStyle = fg; g.lineWidth = 2; g.stroke();
+  // קו הגובה: מסגרת כהה דקה, ומעליה צבע לפי המאמץ (שיפוע) בכל קטע
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  g.strokeStyle = fg; g.lineWidth = 5.5; g.stroke();
+  for (const sgm of effortSegments(d.dist, d.ele)) {
+    g.beginPath();
+    let on = false;
+    for (let i = 0; i < n; i += stride) {
+      const m = d.dist[i];
+      if (m < sgm.fromM) continue;
+      if (m > sgm.toM) break;
+      if (!on) { g.moveTo(X(m), Y(d.ele[i])); on = true; } else g.lineTo(X(m), Y(d.ele[i]));
+    }
+    if (on) { g.strokeStyle = sgm.color; g.lineWidth = 3.5; g.stroke(); }
+  }
 
   g.fillStyle = fg;
   for (const p of d.peaks) {
