@@ -1,5 +1,6 @@
 /** בקר רדאר גשם: הפעלה, שעת הצילום, מעבר בין תמונות, כיסוי ומקור */
 import { h, set } from './dom';
+import { probeUrl, rainFraction } from './radar';
 import { coverageUrl, isStale, loadRadar, PROVIDERS, RadarError, tileUrl, type ProviderId, type RadarData } from './radar';
 import type { RouteMap } from './map';
 
@@ -11,6 +12,27 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
   const el = h('div', { class: 'radar' });
   let on = false, busy = false, data: RadarData | null = null, idx = 0, cov = false, err = '';
   let timer: number | null = null;
+  /** האם יש גשם בתמונה באזור המפה: null = לא נבדק או נכשל */
+  let rain: { key: string; frac: number | null } | null = null;
+  async function probe() {
+    const map = getMap();
+    if (!on || !data || !map) return;
+    const [lat, lon] = map.center();
+    const url = probeUrl(data, data.frames[idx], lat, lon);
+    if (rain?.key === url) return;
+    rain = { key: url, frac: null };
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error();
+      const bmp = await createImageBitmap(await res.blob());
+      const c = document.createElement('canvas');
+      c.width = bmp.width; c.height = bmp.height;
+      const g = c.getContext('2d')!;
+      g.drawImage(bmp, 0, 0);
+      const frac = rainFraction(g.getImageData(0, 0, c.width, c.height).data);
+      if (rain?.key === url) { rain = { key: url, frac }; render(); }
+    } catch { /* בלי בדיקה: לא מוצגת שורת מצב */ }
+  }
 
   const apply = () => {
     const map = getMap();
@@ -18,6 +40,7 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
     if (!on || !data) return map.setRadar(null);
     const p = PROVIDERS[data.provider];
     map.setRadar({ tiles: tileUrl(data, data.frames[idx]), maxzoom: p.maxzoom, coverage: cov ? coverageUrl(data.provider) : null });
+    void probe();
   };
   const order = (): ProviderId[] => (pref.get() === 'rainviewer' ? ['rainviewer'] : pref.get() === 'librewxr' ? ['librewxr'] : ['librewxr', 'rainviewer']);
 
@@ -71,6 +94,10 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
         : h('div', {}, h('b', {}, `צולם ב-${clock(f.time, tz)}`), idx === data.latest ? ` (לפני ${ageMin} דק')` : ` (${Math.round((last.time - f.time) / 60000)} דק' לפני התמונה האחרונה)`),
       isStale(data, now) ? h('div', { class: 'err', role: 'alert' }, `התמונה האחרונה ישנה (${ageMin} דק'). אל תסתמך עליה.`) : null,
       slider,
+      rain?.frac == null ? null
+        : rain.frac === 0 ? h('div', { class: 'note' }, 'הרדאר נטען, ובתמונה הזו אין גשם באזור שסביב מרכז המפה (כ-250 ק"מ). לכן לא רואים צבע על המפה. זה מצב הרדאר, לא הבטחה שלא ירד גשם.')
+          : h('div', {}, `יש גשם בתמונה ב-${rain.frac < 0.01 ? 'פחות מ-1' : Math.round(rain.frac * 100)}% מהאזור שסביב מרכז המפה (כ-250 ק"מ). התרחק במפה כדי לראות היכן.`),
+      h('div', { class: 'radar-legend', 'aria-label': 'מקרא: מחלש לחזק' }, h('span', {}, 'חלש'), h('i', {}), h('span', {}, 'חזק')),
       h('div', { class: 'toggles' }, h('label', {}, covBox, 'הצג כיסוי רדאר'), h('label', {}, 'מקור ', src), h('button', { class: 'small', disabled: busy, onclick: () => void load() }, busy ? 'מרענן…' : 'רענן')),
       cov ? h('div', { class: 'muted small' }, p.coverage) : null,
       data.fallbackReason ? h('div', { class: 'note' }, `מוצג ${p.name} כגיבוי. ${data.fallbackReason}`) : null,

@@ -66,6 +66,22 @@ export function parseIndex(json: any, provider: ProviderId, now: number): RadarD
 
 export const tileUrl = (d: RadarData, f: Frame) => `${PROVIDERS[d.provider].tileHost}${f.path}/256/{z}/{x}/{y}/2/1_1.png`;
 export const coverageUrl = (p: ProviderId) => `${PROVIDERS[p].tileHost}/v2/coverage/0/256/{z}/{x}/{y}/0/0_0.png`;
+/** האריח בזום z שמכיל את הנקודה */
+export function tileAt(lat: number, lon: number, z: number): { x: number; y: number } {
+  const n = 2 ** z, la = (Math.max(-85, Math.min(85, lat)) * Math.PI) / 180;
+  return { x: Math.min(n - 1, Math.max(0, Math.floor(((lon + 180) / 360) * n))), y: Math.min(n - 1, Math.max(0, Math.floor(((1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2) * n))) };
+}
+/** כתובת האריח היחיד (זום 7, כ-250 ק"מ) שסביב הנקודה, לבדיקה אם יש בו גשם */
+export function probeUrl(d: RadarData, f: Frame, lat: number, lon: number): string {
+  const t = tileAt(lat, lon, 7);
+  return tileUrl(d, f).replace('{z}', '7').replace('{x}', String(t.x)).replace('{y}', String(t.y));
+}
+/** חלק הפיקסלים הלא שקופים, 0-1 */
+export function rainFraction(rgba: Uint8ClampedArray | Uint8Array): number {
+  let n = 0;
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i] > 0) n++;
+  return rgba.length ? n / (rgba.length / 4) : 0;
+}
 export const isStale = (d: RadarData, now: number) => now - d.frames[d.latest].time > RADAR_STALE_MS;
 
 /** מנסה את המקורות לפי הסדר. מקור שהתמונה האחרונה שלו ישנה נדחה לטובת הבא, אם הבא עדכני. */

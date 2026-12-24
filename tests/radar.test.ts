@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { probeUrl, rainFraction, tileAt } from '../src/radar';
 import { coverageUrl, isStale, loadRadar, parseIndex, RadarError, tileUrl } from '../src/radar';
 
 const NOW = 1798120500000;
@@ -18,6 +19,13 @@ describe('רדאר', () => {
     expect(coverageUrl('rainviewer')).toBe('https://tilecache.rainviewer.com/v2/coverage/0/256/{z}/{x}/{y}/0/0_0.png');
     expect(isStale(d, NOW)).toBe(false);
     expect(isStale(d, NOW + 40 * 60000)).toBe(true);
+  });
+  it('אריח הבדיקה סביב נקודה, וחלק הפיקסלים עם גשם', () => {
+    expect(tileAt(31.5, 35, 7)).toEqual({ x: 76, y: 52 });
+    const d = parseIndex(lw(), 'librewxr', NOW);
+    expect(probeUrl(d, d.frames[2], 31.5, 35)).toMatch(/\/256\/7\/76\/52\/2\/1_1\.png$/);
+    expect(rainFraction(new Uint8Array([0, 0, 0, 0, 9, 9, 9, 255, 0, 0, 0, 0, 0, 0, 0, 0]))).toBe(0.25);
+    expect(rainFraction(new Uint8Array(16))).toBe(0);
   });
   it('שרת אריחים לא צפוי, נתיב חשוד או מבנה שגוי נדחים', () => {
     expect(() => parseIndex({ ...lw(), host: 'https://evil.example' }, 'librewxr', NOW)).toThrow(RadarError);

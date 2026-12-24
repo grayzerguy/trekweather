@@ -84,6 +84,8 @@ export interface RouteMap {
   setBearing(deg: number): void;
   /** המסלול שהוקלט בהליכה */
   setTrack(lat: number[], lon: number[]): void;
+  /** מרכז התצוגה הנוכחית: [lat, lon] */
+  center(): [number, number];
   /** שכבת רדאר גשם. null מסיר אותה. */
   setRadar(r: { tiles: string; maxzoom: number; coverage: string | null } | null): void;
   /** טיוטת מסלול בתכנון: הקו ונקודות העיגון, [lon, lat] */
@@ -446,6 +448,10 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     setTrack(lat, lon) {
       track = lat.map((v, i) => [lon[i], v] as [number, number]);
       if (loaded) applyTrack();
+    },
+    center() {
+      const c = map.getCenter();
+      return [c.lat, c.lng];
     },
     setRadar(r) {
       radar = r;
