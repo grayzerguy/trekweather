@@ -7,7 +7,7 @@ import { tripFromGpx } from './route';
 import { putTrip } from './store';
 import type { Settings } from './settings';
 
-const LAST_POS = 'tw-last-pos';
+const LAST_POS = 'tw-lastpos';
 const SNAP_M = 150;
 
 export async function viewPlan(ctx: { app: HTMLElement; settings: Settings }): Promise<() => void> {

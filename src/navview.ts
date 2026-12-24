@@ -1,4 +1,5 @@
 /** מסך הניווט: מפה במסך מלא, מיקום וכיוון, התראת ירידה מהמסלול, הקלטה, ולוח תחתון עם התקדמות ומזג אוויר */
+import { radarControl } from './radarui';
 import { assess, type Assessment } from './assess';
 import { download, fmt, h, km, num, set } from './dom';
 import { floodLevel } from './flood';
@@ -46,6 +47,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
 
   let map: RouteMap | null = null;
   let disposed = false;
+  const radarCtl = radarControl(() => map, tz, { get: () => settings.radarSource ?? 'auto', set: (v) => { settings.radarSource = v; save(); } });
   let watchId: number | null = null;
   let fix: GpsFix | null = null;
   let near: RouteFix | null = null;
@@ -412,6 +414,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     const layer = (key: 'hillshade' | 'contours' | 'trails', label: string) => toggle(label, settings.layers[key], (v) => { settings.layers[key] = v; map?.setLayers(settings.layers); save(); });
     parts.push(
       h('div', { class: 'toggles' }, layer('hillshade', 'תבליט'), layer('contours', 'קווי גובה'), layer('trails', 'שבילים מסומנים')),
+      radarCtl.el,
       h('div', { class: 'toggles' },
         trip ? h('label', {}, 'התראת ירידה מהמסלול מעל ', thr) : null,
         toggle('צליל התראה', settings.nav.sound, (v) => { settings.nav.sound = v; if (v) unlockAudio(); save(); }),
@@ -420,6 +423,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       h('p', { class: 'muted small' },
         wakeState === 'on' ? 'המסך נשאר דלוק כל עוד המסך הזה פתוח. ' : wakeState === 'unsupported' ? 'הדפדפן הזה לא מאפשר להשאיר את המסך דלוק; בטל נעילה אוטומטית בהגדרות הטלפון. ' : '',
         'הניווט, ההתראות וההקלטה פועלים רק כשהאפליקציה פתוחה והמסך דלוק. כשהמסך כבוי אין מעקב ואין התראות. המיקום אינו נשלח לשום מקום. שבילים ונקודות מ-OpenStreetMap אינם מאומתים.'),
+      h('a', { class: 'btn block', href: '#/sos', style: 'margin-bottom:8px' }, 'כרטיס חירום'),
       trip ? h('a', { class: 'btn block', href: `#/trip/${trip.id}` }, 'פרטי הטיול, תחזית מלאה ואופליין') : h('div', {}, h('a', { class: 'btn block', href: '#/plan', style: 'margin-bottom:8px' }, 'תכנן מסלול חדש על המפה'), h('a', { class: 'btn block', href: '#/trips' }, 'המסלולים שלי ומפות שמורות')),
     );
     set(details, ...parts);
@@ -459,6 +463,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
 
   return () => {
     disposed = true;
+    radarCtl.dispose();
     clearInterval(timer);
     stopGps();
     if (rec) flushRec();

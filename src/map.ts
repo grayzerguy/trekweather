@@ -84,6 +84,8 @@ export interface RouteMap {
   setBearing(deg: number): void;
   /** המסלול שהוקלט בהליכה */
   setTrack(lat: number[], lon: number[]): void;
+  /** שכבת רדאר גשם. null מסיר אותה. */
+  setRadar(r: { tiles: string; maxzoom: number; coverage: string | null } | null): void;
   /** טיוטת מסלול בתכנון: הקו ונקודות העיגון, [lon, lat] */
   setDraft(line: [number, number][], anchors: [number, number][]): void;
   /** נקרא בלחיצה על המפה (לא בגרירה) */
@@ -319,6 +321,24 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     if (position && heading != null) arrow.setLngLat([position.lon, position.lat]).setRotation(heading).addTo(map);
     else arrow.remove();
   };
+  let radar: { tiles: string; maxzoom: number; coverage: string | null } | null = null;
+  let radarSeq = 0;
+  let radarIds: string[] = [];
+  const applyRadar = () => {
+    for (const id of radarIds) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); }
+    radarIds = [];
+    if (!radar) return;
+    // מתחת לשבילים ולכיתוב, מעל הרקע והתבליט
+    const before = ['hike-trail-case', 'trails-case'].find((id) => map.getLayer(id)) ?? map.getStyle().layers?.find((l) => l.type === 'symbol')?.id;
+    const add = (kind: string, url: string, opacity: number) => {
+      const id = `radar-${kind}-${++radarSeq}`;
+      map.addSource(id, { type: 'raster', tiles: [url], tileSize: 256, maxzoom: radar!.maxzoom, attribution: '' });
+      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': opacity, 'raster-fade-duration': 0 } }, before);
+      radarIds.push(id);
+    };
+    if (radar.coverage) add('cov', radar.coverage, 0.35);
+    add('img', radar.tiles, 0.75);
+  };
   let draftLine: [number, number][] = [], draftPts: [number, number][] = [];
   const applyDraft = () => src('draft')?.setData({ type: 'FeatureCollection', features: [
     ...(draftLine.length > 1 ? [{ type: 'Feature', properties: { k: 'line' }, geometry: { type: 'LineString', coordinates: draftLine } }] : []),
@@ -370,6 +390,7 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     map.addLayer({ id: 'draft-line', type: 'line', source: 'draft', filter: ['==', ['get', 'k'], 'line'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#6a3df0', 'line-width': 4 } });
     map.addLayer({ id: 'draft-pts', type: 'circle', source: 'draft', filter: ['!=', ['get', 'k'], 'line'], paint: { 'circle-radius': ['match', ['get', 'k'], 'start', 8, 6], 'circle-color': ['match', ['get', 'k'], 'start', '#1b7f3b', '#ffffff'], 'circle-stroke-color': ['match', ['get', 'k'], 'start', '#ffffff', '#6a3df0'], 'circle-stroke-width': 3 } });
     applyDraft();
+    applyRadar();
     applyRisk(pending);
     applyTrails();
     applyLayers();
@@ -425,6 +446,10 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     setTrack(lat, lon) {
       track = lat.map((v, i) => [lon[i], v] as [number, number]);
       if (loaded) applyTrack();
+    },
+    setRadar(r) {
+      radar = r;
+      if (loaded) applyRadar();
     },
     setDraft(line, anchors) {
       draftLine = line; draftPts = anchors;

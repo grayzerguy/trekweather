@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import { contactPlan, emergencyFor, shareText, sosText, smsHref, whatsappHref, windyUrl, type ShareInput } from '../src/share';
+import { fmtDayTime, fmtTime } from '../src/tz';
+
+const tz = 'Asia/Jerusalem';
+const s: ShareInput = {
+  name: 'נחל ערוגות', tz, departUtc: Date.UTC(2026, 11, 25, 4, 0), endUtc: Date.UTC(2026, 11, 25, 12, 30), lengthM: 16300, ascentM: 866,
+  forecast: { summary: 'אזהרה: גשם בק"מ 12.', fetchedAt: Date.UTC(2026, 11, 24, 15, 0) }, flood: 'גשם במעלה האגן: עד 6 מ"מ.',
+  start: [31.46012, 35.38954], end: [31.47, 35.36], fmtDayTime: (t) => fmtDayTime(t, tz), fmtTime: (t) => fmtTime(t, tz),
+};
+
+describe('שיתוף', () => {
+  it('רק מה שנבחר נכנס לטקסט, ובלי מיקום כברירת מחדל', () => {
+    const base = shareText(s, { forecast: false, flood: false, coords: false });
+    expect(base).toContain('טיול: נחל ערוגות');
+    expect(base).toContain('16.3 ק"מ, עלייה 866 מ\'');
+    expect(base).toContain('06:00');
+    expect(base).toContain('14:30');
+    expect(base).not.toMatch(/31\.4|maps|תחזית|אגן/);
+    const full = shareText(s, { forecast: true, flood: true, coords: true });
+    expect(full).toContain('אזהרה: גשם בק"מ 12.');
+    expect(full).toContain('גשם במעלה האגן');
+    expect(full).toContain('31.46012, 35.38954');
+    expect(shareText({ ...s, forecast: null }, { forecast: true, flood: false, coords: false })).toContain('תחזית: לא נבדקה.');
+  });
+  it('תוכנית לאיש קשר: שעת הזעקה = סיום + מרווח, ומספר לפי המדינה', () => {
+    const p = contactPlan(s, 2, false, emergencyFor(tz));
+    expect(p).toContain('אם לא יצרתי קשר עד יום ו׳ 25.12 16:30');
+    expect(p).toContain('התקשר ל-100 (משטרה (גם חילוץ), ישראל)');
+    expect(p).not.toContain('31.46');
+    expect(contactPlan(s, 3, true, emergencyFor('Europe/Paris'))).toMatch(/17:30[\s\S]*התקשר ל-112[\s\S]*/);
+  });
+  it('מספרי חירום: מדינה מוכרת, אירופה, ולא מזוהה', () => {
+    expect(emergencyFor('Asia/Hebron').numbers.map((x) => x.n)).toEqual(['100', '101', '102']);
+    expect(emergencyFor('Europe/Zurich').numbers.map((x) => x.n)).toContain('1414');
+    expect(emergencyFor('Europe/Rome').numbers[0].n).toBe('112');
+    expect(emergencyFor('America/Denver').numbers[0].n).toBe('911');
+    const u = emergencyFor('Asia/Bishkek');
+    expect(u.known).toBe(false);
+    expect(u.numbers[0].n).toBe('112');
+    expect(emergencyFor(null).known).toBe(false);
+    expect(emergencyFor('Asia/Jerusalem').verified).toBe(false);
+  });
+  it('קישורים והודעת חירום', () => {
+    expect(windyUrl(43.35, 42.44)).toBe('https://www.windy.com/?43.350,42.440,10');
+    expect(whatsappHref('א ב')).toBe('https://wa.me/?text=%D7%90%20%D7%91');
+    expect(smsHref('x y')).toBe('sms:?&body=x%20y');
+    expect(sosText(31.46012, 35.38954, 12.4, '14:05')).toBe('חירום. המיקום שלי: 31.46012, 35.38954 (דיוק ±12 מ\'), נכון ל-14:05. https://www.google.com/maps?q=31.46012,35.38954');
+  });
+});

@@ -1,0 +1,126 @@
+/** כרטיס "שיתוף ותוכנית טיול" במסך הטיול. שום דבר לא נשלח בלי לחיצה של המשתמש. */
+import { h, km, set } from './dom';
+import { fmtDayTime, fmtTime } from './tz';
+import { contactPlan, emergencyFor, shareText, smsHref, whatsappHref, type ShareInput, type ShareParts } from './share';
+import { floodLevel } from './flood';
+import type { Assessment } from './assess';
+import type { Derived } from './route';
+import type { Trip } from './types';
+
+async function copy(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+}
+
+/** תמונת סיכום: שם, נתונים, משפט הסיכום ופרופיל הגובה כפי שהוא מוצג במסך */
+function summaryImage(s: ShareInput, a: Assessment | null, profile: HTMLCanvasElement | null): Promise<Blob | null> {
+  const W = 1080, P = 56;
+  const c = document.createElement('canvas');
+  const profH = profile && profile.width > 0 ? Math.round(((W - 2 * P) * profile.height) / profile.width) : 0;
+  const ctx0 = c.getContext('2d');
+  if (!ctx0) return Promise.resolve(null);
+  // עטיפת שורות למשפט הסיכום
+  ctx0.font = '500 40px system-ui, sans-serif';
+  const words = (s.forecast?.summary ?? 'אין תחזית.').split(' ');
+  const lines: string[] = [];
+  let cur = '';
+  for (const w of words) {
+    const t = cur ? cur + ' ' + w : w;
+    if (ctx0.measureText(t).width > W - 2 * P - 48 && cur) { lines.push(cur); cur = w; } else cur = t;
+  }
+  if (cur) lines.push(cur);
+  const bannerH = lines.length * 54 + 48;
+  c.width = W; c.height = 330 + bannerH + (profH ? profH + 40 : 0) + 110;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.direction = 'rtl'; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+  const X = W - P;
+  ctx.fillStyle = '#111418'; ctx.font = '800 60px system-ui, sans-serif';
+  ctx.fillText(s.name.slice(0, 32), X, 48, W - 2 * P);
+  ctx.font = '500 38px system-ui, sans-serif'; ctx.fillStyle = '#333a44';
+  ctx.fillText(`יציאה ${s.fmtDayTime(s.departUtc)} · סיום צפוי ${s.fmtTime(s.endUtc)}`, X, 138, W - 2 * P);
+  ctx.fillText(`${km(s.lengthM)} ק"מ${s.ascentM != null ? ` · עלייה ${Math.round(s.ascentM)} מ'` : ''}`, X, 196, W - 2 * P);
+  const colors = ['#1b7f3b', '#b26a00', '#c2410c', '#b00020'];
+  let y = 280;
+  ctx.fillStyle = s.forecast && a ? colors[a.level] : '#5b6470';
+  ctx.fillRect(P, y, W - 2 * P, bannerH);
+  ctx.fillStyle = '#ffffff'; ctx.font = '500 40px system-ui, sans-serif';
+  lines.forEach((l, i) => ctx.fillText(l, X - 24, y + 24 + i * 54));
+  y += bannerH + 40;
+  if (profH && profile) { ctx.drawImage(profile, P, y, W - 2 * P, profH); y += profH + 40; }
+  ctx.fillStyle = '#5b6470'; ctx.font = '400 30px system-ui, sans-serif';
+  ctx.fillText(s.forecast ? `TrekWeather · תחזית: Open-Meteo, נמשכה ${s.fmtDayTime(s.forecast.fetchedAt)}` : 'TrekWeather', X, y, W - 2 * P);
+  ctx.fillText('תחזית ולא הבטחה. השעות בשעון המקומי של המסלול.', X, y + 42, W - 2 * P);
+  return new Promise((res) => c.toBlob((b) => res(b), 'image/png'));
+}
+
+export function renderShare(box: HTMLElement, trip: Trip, d: Derived, a: Assessment | null, getProfile: () => HTMLCanvasElement | null): void {
+  const tz = trip.tz;
+  const n = trip.lat.length - 1;
+  const fl = trip.flood && (floodLevel(trip.flood) ?? 0) >= 1 ? 'נחזה גשם במעלה אגן הניקוז של קטעי נחל במסלול.' : null;
+  const s: ShareInput = {
+    name: trip.name, tz, departUtc: trip.plan.departUtc, endUtc: d.timeline.endUtc, lengthM: d.totalM, ascentM: d.hasEle ? d.ascent : null,
+    forecast: trip.forecast && a ? { summary: a.summary, fetchedAt: trip.forecast.fetchedAt } : null, flood: fl,
+    start: [trip.lat[0], trip.lon[0]], end: [trip.lat[n], trip.lon[n]], fmtDayTime: (t) => fmtDayTime(t, tz), fmtTime: (t) => fmtTime(t, tz),
+  };
+  const em = emergencyFor(tz);
+  const parts: ShareParts = { forecast: true, flood: true, coords: false };
+  let planCoords = true, margin = 2, status = '';
+  // רינדור מחדש לא סוגר חלק שהמשתמש פתח
+  const open = [false, false];
+  const fold = (i: number, title: string, ...body: (Node | null)[]) => {
+    const el = h('details', { open: open[i] }, h('summary', {}, title), ...body);
+    el.addEventListener('toggle', () => { open[i] = el.open; });
+    return el;
+  };
+  const check = (label: string, get: () => boolean, put: (v: boolean) => void) => {
+    const i = h('input', { type: 'checkbox' }) as HTMLInputElement;
+    i.checked = get();
+    i.addEventListener('change', () => { put(i.checked); render(); });
+    return h('label', {}, i, label);
+  };
+  const canShare = typeof navigator.share === 'function';
+  const actions = (text: () => string, sms: boolean) => h('div', { class: 'row', style: 'flex-wrap:wrap;gap:8px' },
+    canShare ? h('button', { class: 'primary', onclick: async () => { try { await navigator.share({ text: text() }); } catch { /* המשתמש ביטל */ } } }, 'שתף…') : null,
+    h('a', { class: 'btn', href: whatsappHref(text()), target: '_blank', rel: 'noopener' }, 'וואטסאפ'),
+    sms ? h('a', { class: 'btn', href: smsHref(text()) }, 'SMS') : null,
+    h('button', { onclick: async () => { status = (await copy(text())) ? 'הועתק.' : 'ההעתקה נחסמה. סמן את הטקסט והעתק ידנית.'; render(); } }, 'העתק'));
+
+  async function shareImage() {
+    const blob = await summaryImage(s, a, getProfile());
+    if (!blob) { status = 'יצירת התמונה נכשלה.'; return render(); }
+    const file = new File([blob], 'trekweather.png', { type: 'image/png' });
+    if (canShare && (navigator as any).canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); } catch { /* המשתמש ביטל */ }
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = h('a', { href: url, download: 'trekweather.png' });
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    status = 'התמונה ירדה כקובץ.'; render();
+  }
+
+  function render() {
+    const sum = shareText(s, parts);
+    const planArea = h('textarea', { rows: '9', 'aria-label': 'תוכנית טיול לאיש קשר' }) as HTMLTextAreaElement;
+    planArea.value = contactPlan(s, margin, planCoords, em);
+    const sel = h('select', { 'aria-label': 'מרווח אחרי שעת הסיום' }, ...[1, 2, 3, 4].map((x) => h('option', { value: String(x) }, `${x} שעות`))) as HTMLSelectElement;
+    sel.value = String(margin);
+    sel.addEventListener('change', () => { margin = +sel.value; render(); });
+    set(box, h('h2', {}, 'שיתוף ותוכנית טיול'),
+      h('p', { class: 'muted small' }, 'שום דבר לא נשלח מעצמו. הטקסט נשלח רק כשאתה לוחץ, ורק עם מה שסימנת.'),
+      fold(0, 'סיכום קצר',
+        h('div', { class: 'toggles' }, check('תחזית', () => parts.forecast, (v) => { parts.forecast = v; }), fl ? check('גשם במעלה האגן', () => parts.flood, (v) => { parts.flood = v; }) : null, check('מיקום התחלה וסיום', () => parts.coords, (v) => { parts.coords = v; })),
+        h('pre', { class: 'share-pre' }, sum),
+        actions(() => sum, false),
+        h('button', { style: 'margin-top:8px', onclick: () => void shareImage() }, 'שתף תמונת סיכום')),
+      fold(1, 'תוכנית טיול לאיש קשר',
+        h('div', { class: 'toggles' }, h('label', {}, 'להזעיק עזרה אם לא יצרתי קשר ', sel, ' אחרי הסיום'), check('מיקום התחלה וסיום', () => planCoords, (v) => { planCoords = v; })),
+        planArea,
+        h('p', { class: 'muted small' }, `אפשר לערוך את הטקסט לפני השליחה. מספר החירום (${em.numbers[0].n}) נלקח מהטבלה שבכרטיס החירום${em.known ? '' : '; המדינה לא זוהתה, ולכן מוצג 112'}. האפליקציה לא תזעיק עזרה בעצמה ולא תזכיר לאיש הקשר.`),
+        actions(() => planArea.value, true)),
+      status ? h('div', { class: 'note', role: 'status' }, status) : null,
+      h('a', { class: 'btn block', href: '#/sos', style: 'margin-top:10px' }, 'כרטיס חירום'));
+  }
+  render();
+}

@@ -1,0 +1,100 @@
+/** שיתוף, תוכנית טיול לאיש קשר, קישור Windy ומספרי חירום. לוגיקה בלבד, בלי רשת. */
+
+export const coords = (lat: number, lon: number) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+export const mapsLink = (lat: number, lon: number) => `https://www.google.com/maps?q=${lat.toFixed(5)},${lon.toFixed(5)}`;
+/** קישור ל-Windy.com במיקום נתון. קישור רגיל בלבד, בלי API. */
+export const windyUrl = (lat: number, lon: number) => `https://www.windy.com/?${lat.toFixed(3)},${lon.toFixed(3)},10`;
+export const whatsappHref = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;
+export const smsHref = (text: string) => `sms:?&body=${encodeURIComponent(text)}`;
+
+export interface EmergencyNumber { n: string; label: string }
+export interface EmergencyInfo {
+  country: string;
+  numbers: EmergencyNumber[];
+  /** הגוף הרשמי שמפרסם את המספרים */
+  source: string;
+  /** true רק כשהשורה נבדקה מול המקור הרשמי. בגרסה הזו אף שורה לא נבדקה כך. */
+  verified: boolean;
+  known: boolean;
+}
+
+const row = (country: string, source: string, ...nums: [string, string][]): EmergencyInfo => ({ country, source, numbers: nums.map(([n, label]) => ({ n, label })), verified: false, known: true });
+const EU112 = row('אירופה', 'הנציבות האירופית (מספר החירום האירופי 112)', ['112', 'חירום כללי']);
+const NA911 = (c: string) => row(c, c === 'קנדה' ? 'ממשלת קנדה' : 'ממשלת ארה"ב (911.gov)', ['911', 'חירום כללי']);
+
+const BY_TZ: Record<string, EmergencyInfo> = {
+  'Asia/Jerusalem': row('ישראל', 'משטרת ישראל, מגן דוד אדום, כבאות והצלה', ['100', 'משטרה (גם חילוץ)'], ['101', 'מגן דוד אדום'], ['102', 'כבאות והצלה']),
+  'Europe/London': row('בריטניה', 'ממשלת בריטניה', ['999', 'חירום כללי'], ['112', 'חירום כללי']),
+  'Europe/Zurich': row('שווייץ', 'הרשויות הפדרליות של שווייץ, Rega', ['112', 'חירום כללי'], ['144', 'אמבולנס'], ['1414', 'חילוץ אווירי Rega']),
+  'Asia/Tokyo': row('יפן', 'ממשלת יפן', ['110', 'משטרה'], ['119', 'אמבולנס וכבאות']),
+  'Asia/Amman': row('ירדן', 'ממשלת ירדן', ['911', 'חירום כללי']),
+  'Africa/Cairo': row('מצרים', 'ממשלת מצרים', ['122', 'משטרה'], ['123', 'אמבולנס']),
+  'Asia/Tbilisi': row('גאורגיה', 'ממשלת גאורגיה', ['112', 'חירום כללי']),
+  'Asia/Kolkata': row('הודו', 'ממשלת הודו', ['112', 'חירום כללי']),
+  'Asia/Kathmandu': row('נפאל', 'ממשלת נפאל', ['100', 'משטרה'], ['102', 'אמבולנס']),
+  'Pacific/Auckland': row('ניו זילנד', 'ממשלת ניו זילנד', ['111', 'חירום כללי']),
+};
+for (const z of ['Asia/Hebron', 'Asia/Gaza']) BY_TZ[z] = BY_TZ['Asia/Jerusalem'];
+for (const z of ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'America/Phoenix', 'America/Anchorage', 'America/Boise', 'America/Detroit', 'Pacific/Honolulu']) BY_TZ[z] = NA911('ארה"ב');
+for (const z of ['America/Toronto', 'America/Vancouver', 'America/Edmonton', 'America/Winnipeg', 'America/Halifax', 'America/St_Johns', 'America/Regina', 'America/Whitehorse']) BY_TZ[z] = NA911('קנדה');
+
+/** 112 מוגדר בתקן GSM כמספר חירום, ורוב הרשתות הסלולריות מפנות אותו למוקד המקומי. לא בכל מדינה. */
+export const GENERIC_112: EmergencyInfo = { country: 'מדינה לא מזוהה', source: 'תקן GSM: 112 כמספר חירום ברשתות סלולריות', numbers: [{ n: '112', label: 'חירום ברוב הרשתות הסלולריות' }], verified: false, known: false };
+
+export function emergencyFor(tz: string | null): EmergencyInfo {
+  if (!tz) return GENERIC_112;
+  if (BY_TZ[tz]) return BY_TZ[tz];
+  if (tz.startsWith('Australia/')) return row('אוסטרליה', 'ממשלת אוסטרליה', ['000', 'חירום כללי'], ['112', 'חירום מטלפון נייד']);
+  if (tz.startsWith('Europe/')) return EU112;
+  return GENERIC_112;
+}
+
+export interface ShareInput {
+  name: string;
+  tz: string;
+  departUtc: number;
+  endUtc: number;
+  lengthM: number;
+  ascentM: number | null;
+  /** משפט הסיכום של התחזית וגיל הנתונים, או null כשאין תחזית */
+  forecast: { summary: string; fetchedAt: number } | null;
+  /** שורת אזהרת גשם במעלה האגן, אם יש */
+  flood: string | null;
+  start: [number, number];
+  end: [number, number];
+  fmtDayTime: (t: number) => string;
+  fmtTime: (t: number) => string;
+}
+
+export interface ShareParts { forecast: boolean; flood: boolean; coords: boolean }
+
+const head = (s: ShareInput) => [
+  `יציאה: ${s.fmtDayTime(s.departUtc)}`,
+  `סיום צפוי: ${s.fmtDayTime(s.endUtc)} (שעון המסלול)`,
+  `אורך: ${(s.lengthM / 1000).toFixed(1)} ק"מ${s.ascentM != null ? `, עלייה ${Math.round(s.ascentM)} מ'` : ''}`,
+];
+const where = (s: ShareInput) => [`התחלה: ${coords(...s.start)} ${mapsLink(...s.start)}`, `סיום: ${coords(...s.end)} ${mapsLink(...s.end)}`];
+
+/** סיכום קצר לשיתוף. כולל רק את החלקים שהמשתמש בחר. */
+export function shareText(s: ShareInput, parts: ShareParts): string {
+  const lines = [`טיול: ${s.name}`, ...head(s)];
+  if (parts.forecast) lines.push(s.forecast ? `תחזית (Open-Meteo, נמשכה ${s.fmtDayTime(s.forecast.fetchedAt)}): ${s.forecast.summary}` : 'תחזית: לא נבדקה.');
+  if (parts.flood && s.flood) lines.push(s.flood);
+  if (parts.coords) lines.push(...where(s));
+  return lines.join('\n');
+}
+
+/** תוכנית טיול לאיש קשר: מתי לדאוג ולמי להתקשר */
+export function contactPlan(s: ShareInput, marginH: number, withCoords: boolean, em: EmergencyInfo): string {
+  const alarm = s.endUtc + marginH * 3600000;
+  const lines = [`תוכנית טיול: ${s.name}`, ...head(s)];
+  if (withCoords) lines.push(...where(s));
+  const call = em.numbers[0];
+  lines.push('', `אם לא יצרתי קשר עד ${s.fmtDayTime(alarm)}, נסה להתקשר אליי.`,
+    `אם אין מענה, התקשר ל-${call.n} (${call.label}${em.known ? `, ${em.country}` : ''}) ומסור את הפרטים האלה.`);
+  return lines.join('\n');
+}
+
+export function sosText(lat: number, lon: number, accM: number | null, timeText: string): string {
+  return `חירום. המיקום שלי: ${coords(lat, lon)}${accM != null ? ` (דיוק ±${Math.round(accM)} מ')` : ''}, נכון ל-${timeText}. ${mapsLink(lat, lon)}`;
+}

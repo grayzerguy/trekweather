@@ -26,6 +26,8 @@ export interface Thresholds {
 }
 
 export interface Settings {
+  /** מקור הרדאר: auto (LibreWXR ואז RainViewer), librewxr או rainviewer */
+  radarSource?: string;
   theme: 'auto' | 'light' | 'dark';
   speedKmh: number;
   ascentMPerH: number;

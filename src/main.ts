@@ -25,10 +25,14 @@ import { checkFlood, floodLevel, hasFlowGrid, loadFlowGrid } from './flood';
 import { HydroError } from './hydro';
 import { alertsCard, alertsSettingsCard, firingZoneCard } from './alertsui';
 import { newPlanState, renderPlanning } from './planui';
+import { radarControl } from './radarui';
+import { renderShare } from './shareui';
+import { windyUrl } from './share';
+import { indexAtDistance } from './geo';
 import { snapshot } from './planning';
 import { fetchAir } from './airq';
 
-const VERSION = '0.8.0 (תכנון מסלול)';
+const VERSION = '0.9.0 (רדאר, שיתוף וחירום)';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -154,6 +158,7 @@ async function viewHome() {
     tracks.length ? h('h2', { style: 'margin-top:16px' }, 'הקלטות') : null,
     ...tracks.map(trackCard),
     h('a', { class: 'btn block', href: '#/maps', style: 'margin:12px 0' }, 'מפות שמורות והורדת מפת ישראל'),
+    h('a', { class: 'btn block', href: '#/sos', style: 'margin:12px 0' }, 'כרטיס חירום'),
     installGuide(),
     credits(),
   );
@@ -253,6 +258,7 @@ async function viewTrip(id: string) {
   const msgBox = h('div', {});
   const mapNote = h('div', {});
   const togglesBox = h('div', { class: 'toggles' });
+  const radarCtl = radarControl(() => map, trip.tz, { get: () => settings.radarSource ?? 'auto', set: (v) => { settings.radarSource = v; void saveSettings(settings); } });
   const offBox = h('div', { class: 'card' });
   const gpsBox = h('div', { class: 'card' });
   const mapEl = h('div', { id: 'map', dir: 'ltr' });
@@ -261,6 +267,7 @@ async function viewTrip(id: string) {
   const readout = h('div', { class: 'readout' }, 'גע בפרופיל כדי לראות גובה ושעת הגעה בנקודה.');
   const planBox = h('div', { class: 'card' });
   const planningBox = h('div', { class: 'card' });
+  const shareBox = h('div', { class: 'card' });
   const planState = newPlanState();
   const forecastBox = h('div', {});
   const sourceBox = h('div', { class: 'card small' });
@@ -283,10 +290,15 @@ async function viewTrip(id: string) {
     const age = Date.now() - trip.forecast.fetchedAt;
     const stale = age > 6 * 3600000;
     const allMissing = a.points.every((p) => p.missing);
+    // הנקודה עם רמת הסיכון הגבוהה ביותר, אם יש חריגה
+    const lvl = a.level;
+    const wp = lvl >= 1 ? a.points.find((p) => !p.missing && p.level === lvl) : undefined;
+    const worst = wp ? indexAtDistance(d.dist, wp.distM) : null;
     set(bannerBox, 
       h('div', { class: `banner ${allMissing ? 'lvx' : 'lv' + a.level}`, role: 'status' }, a.summary,
         h('div', { class: 'sub' }, `התחזית נמשכה ${fmtAge(age)} (${fmtDayTime(trip.forecast.fetchedAt, trip.tz)}).`,
-          stale ? ' הנתונים ישנים, מומלץ לעדכן.' : '', ' השעות בשעון המקומי של המסלול.')),
+          stale ? ' הנתונים ישנים, מומלץ לעדכן.' : '', ' השעות בשעון המקומי של המסלול.'),
+        worst != null ? h('div', { class: 'sub' }, h('a', { href: windyUrl(trip.lat[worst], trip.lon[worst]), target: '_blank', rel: 'noopener', style: 'color:inherit' }, `פתח את Windy.com בנקודה הבעייתית (ק"מ ${km(d.dist[worst])})`)) : null),
     );
   }
 
@@ -497,6 +509,7 @@ async function viewTrip(id: string) {
     recompute();
     renderBanner();
     renderFlood();
+    renderShare(shareBox, trip, d, a, () => document.querySelector<HTMLCanvasElement>('canvas.profile'));
     renderPlanning(planningBox, { trip, d, a, settings, save: () => putTrip(trip), setDeparture: (utc) => { trip.plan.departUtc = utc; void putTrip(trip).then(() => refresh()); renderAll(); } }, planState);
     renderStats();
     renderProfile();
@@ -823,7 +836,7 @@ async function viewTrip(id: string) {
     h('a', { class: 'btn primary block', href: `#/nav/${trip.id}`, style: 'margin-bottom:12px' }, 'התחל ניווט'),
     bannerBox, floodBox, israel ? alertsCard() : null, israel ? firingZoneCard() : null, msgBox,
     shownWarnings.length ? h('div', { class: 'note' }, ...shownWarnings.map((w) => h('div', {}, w))) : null,
-    mapNote, mapEl, legend, togglesBox,
+    mapNote, mapEl, legend, togglesBox, radarCtl.el,
     gpsBox,
     statsBox,
     h('div', { class: 'card' }, h('h2', {}, 'פרופיל גובה'), canvas, readout),
@@ -831,6 +844,8 @@ async function viewTrip(id: string) {
     refreshBtn, progress,
     h('div', { style: 'height:12px' }),
     planningBox,
+    h('div', { style: 'height:12px' }),
+    shareBox,
     h('div', { style: 'height:12px' }),
     offBox,
     forecastBox, sourceBox,
@@ -866,6 +881,7 @@ async function viewTrip(id: string) {
     window.removeEventListener('resize', onResize);
     offAbort?.abort();
     stopGps();
+    radarCtl.dispose();
     map?.destroy();
   };
   const mapFail = (text: string) => set(mapEl, h('div', { class: 'mapfail muted' }, text));
@@ -1118,6 +1134,7 @@ async function route() {
     else if (hash === '#/settings') await viewSettings();
     else if (hash === '#/maps') await viewMaps();
     else if (hash === '#/trips') await viewHome();
+    else if (hash === '#/sos') cleanup = (await import('./sosview')).viewSos(app);
     else if (hash === '#/plan') {
       const { viewPlan } = await import('./planview');
       const seq = ++navSeq;
