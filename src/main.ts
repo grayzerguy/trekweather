@@ -1200,7 +1200,7 @@ async function route() {
       // המסך הראשי הוא המפה: ניווט לאורך מסלול, או מפה חופשית
       const { viewNav } = await import('./navview');
       const seq = ++navSeq;
-      const dispose = await viewNav({ app, settings, saveSettings, tripId: n ? n[1] : null });
+      const dispose = await viewNav({ app, settings, saveSettings, tripId: n ? n[1] : null, reload: () => void route() });
       // אם המשתמש עבר מסך בזמן הטעינה, סוגרים מיד את הניווט שנטען
       if (seq === navSeq && (location.hash || '#/') === hash) cleanup = dispose;
       else dispose();

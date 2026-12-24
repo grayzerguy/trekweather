@@ -22,6 +22,8 @@ export interface NavContext {
   settings: Settings;
   saveSettings: (s: Settings) => Promise<unknown>;
   tripId: string | null;
+  /** טוען את המסך מחדש (אחרי שינוי במסלול) */
+  reload?: () => void;
 }
 
 const LAST_POS = 'tw-lastpos';
@@ -515,6 +517,12 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
         wakeState === 'on' ? 'המסך נשאר דלוק כל עוד המסך הזה פתוח. ' : wakeState === 'unsupported' ? 'הדפדפן הזה לא מאפשר להשאיר את המסך דלוק; בטל נעילה אוטומטית בהגדרות הטלפון. ' : settings.nav.keepAwake && watchId != null ? 'לא הצלחתי להשאיר את המסך דלוק. בטל נעילה אוטומטית בהגדרות הטלפון (תצוגה ובהירות ← נעילה אוטומטית ← אף פעם). ' : '',
         'הניווט, ההתראות וההקלטה פועלים רק כשהאפליקציה פתוחה והמסך דלוק. כשהמסך כבוי אין מעקב ואין התראות. המיקום אינו נשלח לשום מקום. שבילים ונקודות מ-OpenStreetMap אינם מאומתים.'),
       h('a', { class: 'btn block', href: '#/sos', style: 'margin-bottom:8px' }, 'כרטיס חירום'),
+      trip ? h('button', { class: 'block', style: 'margin-bottom:8px', onclick: async () => {
+        if (!confirm('להפוך את כיוון המסלול? נקודת הסיום תהפוך להתחלה. התחזית השמורה תימחק, וצריך יהיה לעדכן אותה מחדש במסך פרטי הטיול.')) return;
+        if (rec && recDirty) flushRec();
+        await putTrip(reverseTrip(trip));
+        if (ctx.reload) ctx.reload(); else location.reload();
+      } }, '⇄ הפוך כיוון המסלול') : null,
       trip ? h('a', { class: 'btn block', href: `#/trip/${trip.id}` }, 'פרטי הטיול, תחזית מלאה ואופליין') : h('div', {}, h('a', { class: 'btn block', href: '#/plan', style: 'margin-bottom:8px' }, 'תכנן מסלול חדש על המפה'), h('a', { class: 'btn block', href: '#/trips' }, 'המסלולים שלי ומפות שמורות')),
     );
     set(details, ...parts);
