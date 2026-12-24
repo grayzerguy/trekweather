@@ -112,3 +112,25 @@ export function elevationRequestIndices(n: number, max = 400): number[] {
   for (let k = 0; k < max; k++) out.push(Math.round((k * (n - 1)) / (max - 1)));
   return Array.from(new Set(out));
 }
+
+/**
+ * הופך את כיוון המסלול: הסוף נעשה התחלה. הפסקות ולינות עוברות למרחק המקביל מהקצה השני.
+ * התחזית וכל בדיקה שנעשתה לפי שעות ההגעה נמחקות, כי השעות לאורך המסלול משתנות.
+ */
+export function reverseTrip(trip: Trip): Trip {
+  const d = cumulativeDistance(trip.lat, trip.lon);
+  const totalKm = (d[d.length - 1] ?? 0) / 1000;
+  const flip = (km: number) => Math.max(0, Math.round((totalKm - km) * 100) / 100);
+  return {
+    ...trip,
+    lat: trip.lat.slice().reverse(),
+    lon: trip.lon.slice().reverse(),
+    ele: trip.ele.slice().reverse(),
+    plan: {
+      ...trip.plan,
+      breaks: trip.plan.breaks.map((b) => ({ ...b, km: flip(b.km) })).sort((a, b) => a.km - b.km),
+      nights: trip.plan.nights.map((n) => ({ ...n, km: flip(n.km) })).sort((a, b) => a.km - b.km),
+    },
+    forecast: null, flood: null, lastCheck: null, prevCheck: null, pois: null, air: null, airError: undefined,
+  };
+}

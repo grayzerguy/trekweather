@@ -2,7 +2,7 @@ import './style.css';
 import type { Trip } from './types';
 import { h, set, num, fmt, km, readFile, download } from './dom';
 import { GpxError, MAX_GPX_CHARS, parseGpx } from './gpx';
-import { derive, elevationRequestIndices, tripFromGpx, type Derived } from './route';
+import { derive, elevationRequestIndices, tripFromGpx, type Derived, reverseTrip } from './route';
 import { cumulativeDistance, fillElevation, smoothElevation } from './geo';
 import { calibrate } from './pace';
 import { fetchElevations, fetchForecast, ForecastError, type FetchPoint } from './openmeteo';
@@ -859,6 +859,11 @@ async function viewTrip(id: string) {
         await putTrip(trip);
         route();
       } }, 'שנה שם'),
+      h('button', { class: 'grow', onclick: async () => {
+        if (!confirm('להפוך את כיוון המסלול? נקודת הסיום תהפוך להתחלה. התחזית השמורה תימחק, וצריך יהיה ללחוץ "עדכן תחזית" מחדש.')) return;
+        await putTrip(reverseTrip(trip));
+        route();
+      } }, 'הפוך כיוון'),
       h('button', { class: 'danger grow', onclick: async () => {
         if (!confirm(`למחוק את "${trip.name}" מהטלפון, כולל המפה השמורה שלו?`)) return;
         await removeTripData(trip.id);

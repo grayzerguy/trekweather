@@ -103,3 +103,27 @@ describe('פסגות ודגימה', () => {
     expect(samplePoints(long, [], 2000).length).toBeLessThanOrEqual(60);
   });
 });
+
+import { reverseTrip } from '../src/route';
+
+describe('reverseTrip', () => {
+  it('flips the points, mirrors breaks and nights, and drops everything computed for the old direction', () => {
+    const trip: any = { id: 'a', name: 'n', lat: [31, 31.01, 31.03], lon: [35, 35, 35], ele: [100, NaN, 300], waypoints: [], tz: 'Asia/Jerusalem', warnings: [],
+      plan: { departUtc: 1, speedKmh: 4, ascentMPerH: 600, restMinPerHour: 0, breaks: [{ km: 1, min: 20 }, { km: 3, min: 10 }], nights: [{ km: 1, resume: '07:00' }] },
+      forecast: { x: 1 }, flood: { y: 1 }, lastCheck: {}, prevCheck: {}, pois: {}, air: {}, airError: 'e' };
+    const r = reverseTrip(trip);
+    expect(r.lat).toEqual([31.03, 31.01, 31]);
+    expect(r.ele[0]).toBe(300);
+    expect(Number.isNaN(r.ele[1])).toBe(true);
+    const total = 3.336; // כ-3.34 ק"מ
+    expect(r.plan.breaks.map((b) => b.min)).toEqual([10, 20]);
+    expect(r.plan.breaks[1].km).toBeCloseTo(total - 1, 1);
+    expect(r.plan.nights[0].km).toBeCloseTo(total - 1, 1);
+    expect(r.forecast).toBeNull();
+    expect(r.flood).toBeNull();
+    expect(r.pois).toBeNull();
+    expect(r.id).toBe('a');
+    expect(trip.lat[0]).toBe(31);
+    expect(reverseTrip(r).lat).toEqual(trip.lat);
+  });
+});
