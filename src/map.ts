@@ -416,6 +416,22 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
       id: 'samples', type: 'circle', source: 'samples',
       paint: { 'circle-radius': opts.nav ? ['case', ['==', ['get', 'peak'], 1], 6, 3.5] : ['case', ['==', ['get', 'peak'], 1], 8, 5], 'circle-color': color, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 },
     });
+    // חצי כיוון לאורך המסלול: מצביעים מההתחלה אל הסוף
+    try {
+      const c = document.createElement('canvas');
+      c.width = c.height = 48;
+      const g = c.getContext('2d')!;
+      g.lineJoin = 'round';
+      g.beginPath(); g.moveTo(12, 8); g.lineTo(38, 24); g.lineTo(12, 40); g.lineTo(19, 24); g.closePath();
+      g.lineWidth = 7; g.strokeStyle = '#ffffff'; g.stroke();
+      g.fillStyle = '#16213a'; g.fill();
+      map.addImage('tw-arrow', g.getImageData(0, 0, 48, 48), { pixelRatio: 2 });
+      map.addLayer({ id: 'route-arrows', type: 'symbol', source: 'route', minzoom: 11,
+        layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 11, 70, 15, 110], 'icon-image': 'tw-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 15, 0.9],
+          'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-padding': 0 } });
+    } catch {
+      /* בלי חצים: המסלול עדיין מוצג */
+    }
     map.addLayer({ id: 'rec-case', type: 'line', source: 'rec', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 6, 'line-opacity': 0.9 } });
     map.addLayer({ id: 'rec-line', type: 'line', source: 'rec', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#d100b8', 'line-width': 3.5 } });
     map.addLayer({ id: 'me-acc', type: 'fill', source: 'me', filter: ['==', ['get', 'kind'], 'acc'], paint: { 'fill-color': '#0a84ff', 'fill-opacity': 0.15 } });
