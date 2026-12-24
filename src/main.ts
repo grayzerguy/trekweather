@@ -79,7 +79,7 @@ async function viewHome() {
       const d = derive(t, settings);
       return h('a', { class: 'card trip-link', href: `#/trip/${t.id}` },
         h('b', {}, t.name),
-        h('div', { class: 'muted' }, num(`${km(d.totalM)} ק"מ`), d.hasEle ? [' · ', num(`↑${fmt(d.ascent)} מ'`)] : null, ' · יציאה ', fmtDayTime(t.plan.departUtc, t.tz),
+        h('div', { class: 'muted' }, num(`${km(d.totalM)} ק"מ`), d.hasEle ? [' · ', num(`↑${fmt(d.ascent)} מ׳`)] : null, ' · יציאה ', fmtDayTime(t.plan.departUtc, t.tz),
           t.forecast ? ` · תחזית ${fmtAge(Date.now() - t.forecast.fetchedAt)}` : ' · אין תחזית'));
     }),
     credits(),
@@ -100,7 +100,7 @@ function pointCard(p: PointAssessment, trip: Trip, models: string[]) {
     ? h('span', { class: 'badge lvx' }, 'אין נתונים')
     : h('span', { class: `badge lv${p.level}` }, LEVEL_NAMES[p.level]);
   const head = h('div', { class: 'head' },
-    h('span', {}, p.isPeak ? '▲ פסגה · ' : '', num(`ק"מ ${km(p.distM)}`), ' · ', num(`${fmt(p.ele)} מ'`), ' · ', fmtDayTime(p.arriveUtc, trip.tz)),
+    h('span', {}, p.isPeak ? '▲ פסגה · ' : '', num(`ק"מ ${km(p.distM)}`), ' · ', num(`${fmt(p.ele)} מ׳`), ' · ', fmtDayTime(p.arriveUtc, trip.tz)),
     badge,
   );
   if (p.missing) {
@@ -124,9 +124,9 @@ function pointCard(p: PointAssessment, trip: Trip, models: string[]) {
   if (p.summit) {
     extra.push(h('p', { style: 'margin-top:8px' }, h('b', {}, 'בגובה הפסגה (אטמוספירה חופשית): '),
       p.summitWind && p.summitWind.n ? ['רוח ', num(statText(p.summitWind, ' קמ"ש')), ', טמפ׳ ', num(statText(p.summitTemp!, '°'))] : 'אין נתוני שכבות לחץ בגובה הזה.',
-      p.freezing.n ? [' · קו האפס ', num(statText(p.freezing, " מ'"))] : null));
+      p.freezing.n ? [' · קו האפס ', num(statText(p.freezing, " מ׳"))] : null));
   } else if (p.isPeak && p.freezing.n) {
-    extra.push(h('p', { class: 'muted', style: 'margin-top:6px' }, 'קו האפס ', num(statText(p.freezing, " מ'"))));
+    extra.push(h('p', { class: 'muted', style: 'margin-top:6px' }, 'קו האפס ', num(statText(p.freezing, " מ׳"))));
   }
 
   const row = (label: string, s: Stat | null, digits = 0) =>
@@ -136,7 +136,7 @@ function pointCard(p: PointAssessment, trip: Trip, models: string[]) {
     h('tbody', {},
       row('טמפרטורה °C', p.temp, 1), row('קור מורגש °C', p.windChill), (p.heat.max ?? 0) >= 15 ? row('מדד עומס חום', p.heat, 1) : null,
       row('רוח קמ"ש', p.wind), row('משבים קמ"ש', p.gust), row('גשם מ"מ/שעה', p.precip, 1), row('סיכוי למשקעים %', p.precipProb),
-      row('שלג ס"מ/שעה', p.snow, 1), row('UV', p.uv, 1), row('CAPE J/kg', p.cape), row("קו האפס מ'", p.freezing),
+      row('שלג ס"מ/שעה', p.snow, 1), row('UV', p.uv, 1), row('CAPE J/kg', p.cape), row("קו האפס מ׳", p.freezing),
       row('רוח בגובה הפסגה קמ"ש', p.summitWind), row('טמפ׳ בגובה הפסגה °C', p.summitTemp, 1),
       h('tr', {}, h('td', {}, 'סופת רעמים'), ...models.map((m) => h('td', {}, p.thunderModels.includes(m) ? 'כן' : 'לא'))),
     ),
@@ -203,9 +203,9 @@ async function viewTrip(id: string) {
     set(statsBox, 
       h('div', { class: 'stats' },
         stat(`${km(d.totalM)} ק"מ`, 'אורך'),
-        stat(d.hasEle ? `${fmt(d.ascent)} מ'` : '—', 'עלייה מצטברת'),
-        stat(d.hasEle ? `${fmt(d.descent)} מ'` : '—', 'ירידה מצטברת'),
-        stat(d.hasEle ? `${fmt(d.maxEle)} מ'` : '—', 'נקודה גבוהה'),
+        stat(d.hasEle ? `${fmt(d.ascent)} מ׳` : '—', 'עלייה מצטברת'),
+        stat(d.hasEle ? `${fmt(d.descent)} מ׳` : '—', 'ירידה מצטברת'),
+        stat(d.hasEle ? `${fmt(d.maxEle)} מ׳` : '—', 'נקודה גבוהה'),
         stat(fmtDuration(d.timeline.movingMs), 'זמן הליכה'),
         stat(fmtTime(d.timeline.endUtc, trip.tz), 'סיום ' + fmtDay(d.timeline.endUtc, trip.tz)),
       ),
@@ -228,7 +228,7 @@ async function viewTrip(id: string) {
     const r = canvas.getBoundingClientRect();
     cursorM = toDist(ev.clientX - r.left);
     const i = Math.max(0, d.dist.findIndex((x) => x >= cursorM!));
-    set(readout, num(`ק"מ ${km(cursorM)}`), d.hasEle ? [' · ', num(`${fmt(d.ele[i])} מ'`)] : null, ' · הגעה ', fmtDayTime(d.arriveAt(cursorM), trip.tz));
+    set(readout, num(`ק"מ ${km(cursorM)}`), d.hasEle ? [' · ', num(`${fmt(d.ele[i])} מ׳`)] : null, ' · הגעה ', fmtDayTime(d.arriveAt(cursorM), trip.tz));
     renderProfile();
     map?.setCursor(cursorM);
   }
@@ -297,7 +297,7 @@ async function viewTrip(id: string) {
         }
         speed.value = c.speedKmh.toFixed(1);
         ascent.value = String(Math.round(c.ascentMPerH / 10) * 10);
-        calMsg.textContent = `כויל מ-${c.km.toFixed(1)} ק"מ של הקלטה: ${c.speedKmh.toFixed(1)} קמ"ש, ${Math.round(c.ascentMPerH)} מ' עלייה לשעה. ${c.note} הקובץ לא נשמר. לחץ "שמור" כדי להחיל.`;
+        calMsg.textContent = `כויל מ-${c.km.toFixed(1)} ק"מ של הקלטה: ${c.speedKmh.toFixed(1)} קמ"ש, ${Math.round(c.ascentMPerH)} מ׳ עלייה לשעה. ${c.note} הקובץ לא נשמר. לחץ "שמור" כדי להחיל.`;
       } catch (e) {
         calMsg.textContent = e instanceof GpxError ? e.message : 'קריאת הקובץ נכשלה.';
       }
