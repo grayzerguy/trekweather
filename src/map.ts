@@ -10,6 +10,7 @@ import { indexAtDistance } from './geo';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import { cachedFetch, freshJson } from './mapcache';
 import { DEM_MAXZOOM, DEM_MINZOOM, DEM_TILES, MAP_MINZOOM, STYLE_URL } from './offline';
+import { hasLocalBase, openRegion, REGION_BOUNDS, regionBaseTile, regionTrailTile } from './regionmap';
 
 // ה-worker של MapLibre נארז כקובץ של האפליקציה עצמה, כך שאין טעינת קוד משרת חיצוני
 maplibregl.setWorkerUrl(new URL(workerUrl, location.href).href);
@@ -20,6 +21,7 @@ maplibregl.setWorkerUrl(new URL(workerUrl, location.href).href);
  */
 const toHttps = (u: string) => 'https://' + u.slice('tw://'.length);
 const toTw = (u: string) => 'tw://' + u.slice('https://'.length);
+const OFM_TILE = /^tw:\/\/tiles\.openfreemap\.org\/planet\/[^/]+\/(\d+)\/(\d+)\/(\d+)\.pbf$/;
 let protocolReady = false;
 let dem: InstanceType<typeof mlcontour.DemSource> | null = null;
 
@@ -27,10 +29,20 @@ function setupProtocols() {
   if (protocolReady) return;
   protocolReady = true;
   maplibregl.addProtocol('tw', async (params, abort) => {
+    // אריח של מפת הבסיס: קודם מהמפה האזורית שירדה לטלפון, אם האריח בתחומה
+    const m = OFM_TILE.exec(params.url);
+    if (m) {
+      const local = await regionBaseTile(+m[1], +m[2], +m[3], abort.signal);
+      if (local) return { data: local };
+    }
     const res = await cachedFetch(toHttps(params.url), abort.signal);
     if (res.status === 204 || res.status === 404) return { data: new ArrayBuffer(0) };
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return { data: params.type === 'json' ? await res.json() : await res.arrayBuffer() };
+  });
+  maplibregl.addProtocol('twhike', async (params, abort) => {
+    const m = /^twhike:\/\/(\d+)\/(\d+)\/(\d+)$/.exec(params.url);
+    return { data: m ? await regionTrailTile(+m[1], +m[2], +m[3], abort.signal) : new ArrayBuffer(0) };
   });
   // קווי גובה: נבנים בטלפון מאריחי הגובה. רץ בדף עצמו (בלי worker) כדי שהאריחים ייטענו ממטמון האופליין.
   dem = new mlcontour.DemSource({ url: DEM_TILES, encoding: 'terrarium', maxzoom: DEM_MAXZOOM, worker: false, cacheSize: 60, timeoutMs: 15000 });
@@ -115,6 +127,50 @@ async function buildStyle(): Promise<{ style: any; fromCache: boolean }> {
   const layers: any[] = style.layers ?? [];
   const firstLine = layers.findIndex((l) => l.type === 'line');
   layers.splice(firstLine < 0 ? layers.length : firstLine, 0, ...terrain);
+
+  // מראה של מפת טיולים: שבילי הליכה ודרכי עפר בולטים (בסגנון המקורי הם לבנים וכמעט לא נראים)
+  const isPath = ['match', ['get', 'class'], ['path', 'pedestrian'], true, false];
+  const isTrack = ['==', ['get', 'class'], 'track'];
+  const noTunnel = ['!=', ['get', 'brunnel'], 'tunnel'];
+  const hikeBase = [
+    { id: 'tw-track', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', minzoom: 11, filter: ['all', isTrack, noTunnel],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#7a5230', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 14, 1.6, 18, 4] } },
+    { id: 'tw-path', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', minzoom: 12, filter: ['all', isPath, noTunnel],
+      layout: { 'line-join': 'round' },
+      paint: { 'line-color': '#5b3a1e', 'line-dasharray': [3, 1.5], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.7, 14, 1.4, 18, 3.5] } },
+  ];
+  const pathIdx = layers.findIndex((l) => l.id === 'road_path_pedestrian');
+  layers.splice(pathIdx < 0 ? layers.length : pathIdx + 1, 0, ...hikeBase);
+  const pathName = layers.find((l) => l.id === 'highway-name-path');
+  if (pathName) {
+    pathName.minzoom = 14;
+    pathName.paint = { 'text-color': '#4a2f18', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.4 };
+  }
+
+  // שבילים מסומנים ונקודות עניין מהמפה האזורית (mapbuild/TrekTrails.java)
+  style.sources.hike = {
+    type: 'vector', tiles: ['twhike://{z}/{x}/{y}'], minzoom: 7, maxzoom: 14, bounds: REGION_BOUNDS,
+  };
+  const poiColor = ['match', ['get', 'kind'], ['spring', 'water', 'waterfall'], '#0b6fd6', ['peak', 'saddle'], '#6b4423', ['camp', 'picnic', 'hut', 'shelter'], '#1b7f3b', 'viewpoint', '#b3261e', '#555555'];
+  const hike = [
+    { id: 'hike-trail-case', type: 'line', source: 'hike', 'source-layer': 'trail', layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#ffffff', 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2.5, 13, 5, 17, 9] } },
+    { id: 'hike-trail', type: 'line', source: 'hike', 'source-layer': 'trail', layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.3, 13, 3, 17, 5.5] } },
+    { id: 'hike-trail-label', type: 'symbol', source: 'hike', 'source-layer': 'trail', minzoom: 12, filter: ['any', ['has', 'name'], ['has', 'ref']],
+      layout: { 'symbol-placement': 'line', 'symbol-spacing': 400, 'text-field': ['coalesce', ['get', 'name'], ['get', 'ref']], 'text-size': 12, 'text-font': ['Noto Sans Bold'] },
+      paint: { 'text-color': '#222222', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.8 } },
+    { id: 'hike-poi', type: 'circle', source: 'hike', 'source-layer': 'hike_poi', minzoom: 12, filter: ['!=', ['get', 'kind'], 'guidepost'],
+      paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 3, 15, 5.5], 'circle-color': poiColor, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } },
+    { id: 'hike-poi-label', type: 'symbol', source: 'hike', 'source-layer': 'hike_poi', minzoom: 13, filter: ['all', ['!=', ['get', 'kind'], 'guidepost'], ['any', ['has', 'name'], ['has', 'ele']]],
+      layout: { 'text-field': ['case', ['all', ['has', 'name'], ['has', 'ele']], ['concat', ['get', 'name'], '\n', ['to-string', ['get', 'ele']], ' m'], ['has', 'name'], ['get', 'name'], ['concat', ['to-string', ['get', 'ele']], ' m']],
+        'text-size': 11.5, 'text-font': ['Noto Sans Regular'], 'text-anchor': 'top', 'text-offset': [0, 0.6], 'text-max-width': 8, 'text-optional': true },
+      paint: { 'text-color': poiColor, 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.5 } },
+  ];
+  const firstSym = layers.findIndex((l) => l.type === 'symbol' && l.id !== 'tw-contour-label');
+  layers.splice(firstSym < 0 ? layers.length : firstSym, 0, ...hike);
+  // פסגות כבר מוצגות בשכבת הטיולים עם גובה; מניעת כפילות בתוך האזור אינה אפשרית בסגנון, לכן נשארות שתיהן רק מחוץ לו
   style.layers = layers;
   return { style, fromCache };
 }
@@ -132,6 +188,7 @@ function circle(lat: number, lon: number, radiusM: number): [number, number][] {
 
 export async function createMap(container: HTMLElement, trip: Trip, d: Derived, initial: Layers, onFail: (msg: string) => void, onNote: (msg: string) => void): Promise<RouteMap | null> {
   setupProtocols();
+  await openRegion();
   let built: { style: any; fromCache: boolean };
   try {
     built = await buildStyle();
@@ -141,7 +198,7 @@ export async function createMap(container: HTMLElement, trip: Trip, d: Derived, 
       : 'המפה לא נטענה (אין חיבור לשרת המפות). המסלול והתחזית מוצגים בלי מפת רקע.');
     return null;
   }
-  if (built.fromCache) onNote('המפה מוצגת מהעותק שנשמר לאופליין. מחוץ לאזור המסלול היא ריקה.');
+  if (built.fromCache) onNote(hasLocalBase() ? 'אין רשת. המפה מוצגת ממפת ישראל שבטלפון.' : 'המפה מוצגת מהעותק שנשמר לאופליין. מחוץ לאזור המסלול היא ריקה.');
 
   let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
   for (let i = 0; i < trip.lat.length; i++) {
@@ -207,7 +264,7 @@ export async function createMap(container: HTMLElement, trip: Trip, d: Derived, 
     vis('tw-hillshade', layers.hillshade);
     vis('tw-contour', layers.contours);
     vis('tw-contour-label', layers.contours);
-    for (const id of ['trails-case', 'trails-line', 'trails-label']) vis(id, layers.trails);
+    for (const id of ['trails-case', 'trails-line', 'trails-label', 'hike-trail-case', 'hike-trail', 'hike-trail-label', 'hike-poi', 'hike-poi-label']) vis(id, layers.trails);
   };
   const applyTrails = () => src('trails')?.setData(trails ? { type: 'FeatureCollection', features: trails.features } as any : empty);
   const applyPosition = () => {

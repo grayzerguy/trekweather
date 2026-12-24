@@ -2,9 +2,10 @@ import type { Trip } from './types';
 import { mergeSettings, type Settings } from './settings';
 import type { Pack } from './offline';
 import type { Trails } from './trails';
+import type { ChunkStore, RegionState } from './region';
 
 const DB = 'trekweather';
-const VERSION = 2;
+const VERSION = 3;
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -16,6 +17,8 @@ function open(): Promise<IDBDatabase> {
       // גרסה 2: חבילות מפה לאופליין וסימון שבילים, לפי מזהה הטיול
       if (!db.objectStoreNames.contains('packs')) db.createObjectStore('packs', { keyPath: 'tripId' });
       if (!db.objectStoreNames.contains('trails')) db.createObjectStore('trails');
+      // גרסה 3: חלקי קובצי המפה האזורית
+      if (!db.objectStoreNames.contains('mapchunks')) db.createObjectStore('mapchunks');
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -50,6 +53,17 @@ export const deletePack = (tripId: string) => tx('packs', 'readwrite', (s) => s.
 export const getTrails = (tripId: string) => tx<Trails | undefined>('trails', 'readonly', (s) => s.get(tripId));
 export const putTrails = (tripId: string, trails: Trails) => tx('trails', 'readwrite', (s) => s.put(trails, tripId));
 export const deleteTrails = (tripId: string) => tx('trails', 'readwrite', (s) => s.delete(tripId));
+
+export const getRegion = (region: string) => tx<RegionState | undefined>('kv', 'readonly', (s) => s.get('region:' + region));
+export const putRegion = (state: RegionState) => tx('kv', 'readwrite', (s) => s.put(state, 'region:' + state.region));
+export const deleteRegion = (region: string) => tx('kv', 'readwrite', (s) => s.delete('region:' + region));
+
+/** חלקי המפה האזורית ב-IndexedDB */
+export const chunkStore: ChunkStore = {
+  get: (key) => tx<ArrayBuffer | undefined>('mapchunks', 'readonly', (s) => s.get(key)),
+  put: async (key, data) => { await tx('mapchunks', 'readwrite', (s) => s.put(data, key)); },
+  deletePrefix: async (prefix) => { await tx('mapchunks', 'readwrite', (s) => s.delete(IDBKeyRange.bound(prefix, prefix + '\uffff'))); },
+};
 
 export async function loadSettings(): Promise<Settings> {
   try {

@@ -108,6 +108,8 @@ export interface DownloadDeps {
   onProgress?: (p: Progress) => void;
   signal?: AbortSignal;
   previous?: Pack | null;
+  /** המסלול כולו בתוך מפה אזורית שכבר בטלפון: אין צורך להוריד את אריחי המפה שלו */
+  skipVector?: boolean;
 }
 
 /**
@@ -165,7 +167,7 @@ export async function downloadPack(trip: Pick<Trip, 'id' | 'name' | 'lat' | 'lon
     throw new PackError(quotaText(e) ?? 'שמירת המפה בטלפון נכשלה.');
   }
 
-  const items = planItems(trip.lat, trip.lon, style.json, vectorTpl);
+  const items = planItems(trip.lat, trip.lon, style.json, vectorTpl).filter((it) => !(deps.skipVector && it.kind === 'vector'));
   pack.planned = items.length + 2;
   // מה שכבר שמור אינו מורד שוב
   const todo: PackItem[] = [];
@@ -223,6 +225,43 @@ export async function downloadPack(trip: Pick<Trip, 'id' | 'name' | 'lat' | 'lon
     (pack as Pack & { stopReason?: string }).stopReason = stop;
   }
   return pack;
+}
+
+/**
+ * שומר את מה שהמפה צריכה מעבר לאריחים: הסגנון, רשימת האריחים, הגופנים והסמלים (כ-30 קבצים קטנים).
+ * נדרש כדי שמפה אזורית שירדה תוצג בלי רשת גם למסלול שלא הוכן לאופליין.
+ */
+export async function downloadStyleAssets(deps: { fetchFn?: typeof fetch; cache?: Cache; signal?: AbortSignal } = {}): Promise<{ saved: number; failed: number }> {
+  const fetchFn = deps.fetchFn ?? fetch;
+  const cache = deps.cache ?? (await mapCache());
+  if (!cache) throw new PackError('הדפדפן הזה אינו תומך בשמירת מפות לאופליין.');
+  const put = async (url: string, res: Response) => cache.put(cacheKey(url), new Response(await res.blob(), { headers: { 'Content-Type': res.headers.get('Content-Type') ?? 'application/octet-stream' } }));
+  let styleRes: Response;
+  try {
+    styleRes = await fetchFn(STYLE_URL, { ...MAP_FETCH, signal: deps.signal });
+  } catch {
+    throw new PackError('אין חיבור לשרת המפות. סגנון המפה לא נשמר.');
+  }
+  if (!styleRes.ok) throw new PackError(`שרת המפות החזיר שגיאה (HTTP ${styleRes.status}).`);
+  const style = await styleRes.clone().json();
+  await put(STYLE_URL, styleRes);
+  const urls = styleAssets(style);
+  for (const src of Object.values<any>(style.sources ?? {})) if (src?.type === 'vector' && typeof src.url === 'string') urls.push(src.url);
+  let saved = 1, failed = 0, next = 0;
+  const worker = async () => {
+    while (next < urls.length && !deps.signal?.aborted) {
+      const url = urls[next++];
+      if (await cache.match(cacheKey(url))) { saved++; continue; }
+      try {
+        const res = await fetchFn(url, { ...MAP_FETCH, signal: deps.signal });
+        if (res.ok) { await put(url, res); saved++; } else if (res.status !== 404) failed++;
+      } catch {
+        failed++;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: MAX_PARALLEL }, worker));
+  return { saved, failed };
 }
 
 function quotaText(e: unknown): string | null {

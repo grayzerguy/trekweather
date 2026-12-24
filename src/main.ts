@@ -8,8 +8,10 @@ import { calibrate } from './pace';
 import { fetchElevations, fetchForecast, ForecastError, type FetchPoint } from './openmeteo';
 import { assess, LEVEL_NAMES, type Assessment, type PointAssessment, type Stat } from './assess';
 import { DEFAULT_SETTINGS, modelLabel, THRESHOLD_INFO, type Settings, type Thresholds } from './settings';
-import { deletePack, deleteTrails, deleteTrip, exportBackup, getPack, getTrails, getTrip, importBackup, listPacks, listTrips, loadSettings, putPack, putTrails, putTrip, saveSettings } from './store';
-import { downloadPack, packBytes, packTotals, PackError, removePackFiles, type Pack } from './offline';
+import { chunkStore, deleteRegion, getRegion, putRegion, deletePack, deleteTrails, deleteTrip, exportBackup, getPack, getTrails, getTrip, importBackup, listPacks, listTrips, loadSettings, putPack, putTrails, putTrip, saveSettings } from './store';
+import { downloadPack, downloadStyleAssets, packBytes, packTotals, PackError, removePackFiles, type Pack } from './offline';
+import { downloadRegion, fetchManifest, regionBytesDone, regionComplete, RegionError, routeInRegion, type RegionManifest, type RegionState } from './region';
+import { REGION, REGION_BOUNDS, regionBaseUrl } from './regionmap';
 import { fetchTrails, TrailsError } from './trails';
 import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
 import { fmtBytes } from './tiles';
@@ -19,7 +21,7 @@ import { drawProfile } from './profile';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import type { RouteMap } from './map';
 
-const VERSION = '0.2.0 (שלב 2)';
+const VERSION = '0.3.0 (מפת טיולים)';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -129,7 +131,7 @@ async function viewHome() {
           t.forecast ? ` · תחזית ${fmtAge(Date.now() - t.forecast.fetchedAt)}` : ' · אין תחזית',
           packIds.has(t.id) ? ' · מפה שמורה לאופליין' : ''));
     }),
-    h('a', { class: 'btn block', href: '#/maps', style: 'margin:12px 0' }, `מפות שמורות לאופליין (${packs.length})`),
+    h('a', { class: 'btn block', href: '#/maps', style: 'margin:12px 0' }, 'מפות שמורות והורדת מפת ישראל'),
     installGuide(),
     credits(),
   );
@@ -214,6 +216,11 @@ async function viewTrip(id: string) {
   let pack = (await getPack(id).catch(() => undefined)) ?? null;
   let trails = (await getTrails(id).catch(() => undefined)) ?? null;
   let trailsError = '';
+  // מסלול שכולו בתחום המפה האזורית מקבל את השבילים המסומנים ממנה, ואין צורך בבקשה נפרדת ל-Overpass
+  const region = (await getRegion(REGION).catch(() => undefined)) ?? null;
+  const inRegion = routeInRegion(region?.bounds ?? REGION_BOUNDS, trip.lat, trip.lon) && import.meta.env.PROD;
+  const regionReady = inRegion && regionComplete(region);
+  if (inRegion) trails = null;
 
   const bannerBox = h('div', {});
   const msgBox = h('div', {});
@@ -471,6 +478,7 @@ async function viewTrip(id: string) {
 
   async function loadTrails(): Promise<boolean> {
     trailsError = '';
+    if (inRegion) return true;
     try {
       trails = await fetchTrails(trip.lat, trip.lon);
       await putTrails(trip.id, trails);
@@ -499,6 +507,8 @@ async function viewTrip(id: string) {
       return h('label', {}, input, label);
     };
     set(togglesBox, box('תבליט', 'hillshade'), box('קווי גובה', 'contours'), box('שבילים מסומנים', 'trails'),
+      settings.layers.trails && inRegion ? h('span', { class: 'muted small' },
+        regionReady ? 'שבילים מסומנים ונקודות עניין ממפת ישראל שבטלפון (OpenStreetMap). לא מאומת.' : 'שבילים מסומנים ונקודות עניין מ-OpenStreetMap, נטענים מהרשת. להורדה לטלפון: "מפות שמורות". לא מאומת.') : null,
       settings.layers.trails && trails ? h('span', { class: 'muted small' },
         `${trails.features.length} שבילים מ-OpenStreetMap, נכון ל-${fmtDayTime(trails.fetchedAt, trip.tz)}. לא מאומת.${trails.truncated ? ' הרשימה נחתכה בגלל גודלה.' : ''}`) : null,
       settings.layers.trails && trailsError ? h('span', { class: 'small', style: 'color:var(--l3)' }, trailsError) : null);
@@ -532,12 +542,14 @@ async function viewTrip(id: string) {
         f ? row(Date.now() - f.fetchedAt > 6 * 3600000 ? 'part' : 'ok', 'תחזית לכל ימי הטיול',
               `${f.points.length} נקודות, נמשכה ${fmtAge(Date.now() - f.fetchedAt)} (${fmtDayTime(f.fetchedAt, trip.tz)})`)
           : row('fail', 'תחזית', 'אין תחזית שמורה'),
-        !pack ? row('none', 'מפת האזור', 'לא נשמרה')
+        regionReady && (!pack || !packTotals(pack).vector.n) ? row('ok', 'מפת האזור', 'כלולה במפת ישראל שבטלפון')
+          : !pack ? row('none', 'מפת האזור', 'לא נשמרה')
           : row(incomplete ? 'part' : 'ok', 'מפת האזור', `${t!.vector.n + t!.style.n} קבצים, ${fmtBytes(t!.vector.bytes + t!.style.bytes)}, זום 6 עד 14`
               + (pack.remaining ? `. נותרו ${pack.remaining} להורדה` : '') + (pack.failed ? `. ${pack.failed} נכשלו` : '')),
         !pack ? row('none', 'תבליט וקווי גובה', 'לא נשמרו')
           : row(t!.terrain.n ? 'ok' : 'fail', 'תבליט וקווי גובה', t!.terrain.n ? `${t!.terrain.n} אריחים, ${fmtBytes(t!.terrain.bytes)}` : 'לא ירדו'),
-        trails ? row(trailsError ? 'part' : 'ok', 'סימון שבילים', (trails.features.length ? `${trails.features.length} שבילים` : 'לא נמצאו שבילים מסומנים באזור') + `, נכון ל-${fmtDayTime(trails.fetchedAt, trip.tz)}` + (trailsError ? `. העדכון האחרון נכשל: ${trailsError}` : ''))
+        inRegion ? row(regionReady ? 'ok' : 'none', 'מפת ישראל: שבילים מסומנים', regionReady ? `בטלפון, נבנתה ב-${fmtDay(Date.parse(region!.builtAt), trip.tz)}. כוללת את מפת האזור כולו` : 'לא ירדה. בלי רשת לא יוצגו שבילים מסומנים. להורדה: "מפות שמורות"')
+        : trails ? row(trailsError ? 'part' : 'ok', 'סימון שבילים', (trails.features.length ? `${trails.features.length} שבילים` : 'לא נמצאו שבילים מסומנים באזור') + `, נכון ל-${fmtDayTime(trails.fetchedAt, trip.tz)}` + (trailsError ? `. העדכון האחרון נכשל: ${trailsError}` : ''))
           : row(trailsError ? 'fail' : 'none', 'סימון שבילים', trailsError || 'לא נשמר'),
         row('none', 'אזהרות', 'עוד לא קיימות באפליקציה (שלב 3). לפני היציאה בדוק אזהרות באתר השירות המטאורולוגי.'),
         persisted == null ? null : row(persisted ? 'ok' : 'part', 'אחסון קבוע',
@@ -581,6 +593,7 @@ async function viewTrip(id: string) {
       offStatus.textContent = 'מוריד מפה…';
       const result = await downloadPack(trip, {
         previous: pack,
+        skipVector: regionReady,
         signal: offAbort.signal,
         onProgress: (p) => {
           bar.style.width = `${Math.max(2, Math.round((p.done / Math.max(1, p.total)) * 100))}%`;
@@ -769,10 +782,90 @@ async function viewMaps() {
   } catch {
     /* אין נתוני אחסון בדפדפן הזה */
   }
+  const regionBox = h('div', { class: 'card' });
+  let regionState = (await getRegion(REGION).catch(() => undefined)) ?? null;
+  let manifest: RegionManifest | null = null;
+  let regionMsg = '';
+  let regionBusy = false;
+  let regionAbort: AbortController | null = null;
+  const bar = h('div', { class: 'progress hidden' }, h('div', {}));
+  const barText = h('p', { class: 'muted small' });
+  const renderRegion = () => {
+    const done = regionComplete(regionState);
+    const partial = !done && regionBytesDone(regionState) > 0;
+    const total = manifest ? manifest.files.base.bytes + manifest.files.trails.bytes : Object.values(regionState?.files ?? {}).reduce((a, f) => a + f!.bytes, 0);
+    const newer = !!(manifest && regionState && done && manifest.builtAt !== regionState.builtAt);
+    const date = (iso: string) => new Date(iso).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: 'numeric' });
+    set(regionBox,
+      h('h2', {}, 'מפת ישראל'),
+      h('p', { class: 'muted' }, 'מפת טיולים של כל הארץ בקובץ אחד: כל השבילים ודרכי העפר, שבילים מסומנים בצבעי הסימון, מעיינות, חניונים ופסגות. אחרי ההורדה היא זמינה בלי רשת לכל מסלול.'),
+      h('p', {},
+        done ? `בטלפון · ${fmtBytes(total)} · נבנתה ב-${date(regionState!.builtAt)}` + (newer ? ` · יש גרסה חדשה מ-${date(manifest!.builtAt)}` : '')
+          : partial ? `ירדו ${fmtBytes(regionBytesDone(regionState))} מתוך ${fmtBytes(total)}`
+          : manifest ? `לא ירדה · ${fmtBytes(total)} · נבנתה ב-${date(manifest.builtAt)}` : 'לא ירדה'),
+      regionMsg ? h('div', { class: 'note' }, regionMsg) : null,
+      h('div', { class: 'row' },
+        !done || newer ? h('button', { class: 'primary grow', disabled: regionBusy, onclick: () => runRegion() }, regionBusy ? 'מוריד…' : newer ? 'עדכן מפה' : partial ? 'המשך הורדה' : 'הורד לטלפון') : null,
+        regionBusy ? h('button', { onclick: () => regionAbort?.abort() }, 'עצור') : null,
+        regionState && !regionBusy ? h('button', { class: 'danger', onclick: async () => {
+          if (!confirm('למחוק את מפת ישראל מהטלפון?')) return;
+          await chunkStore.deletePrefix(REGION + '/');
+          await deleteRegion(REGION);
+          regionState = null;
+          regionMsg = '';
+          renderRegion();
+        } }, 'מחק') : null),
+      bar, barText,
+      h('p', { class: 'muted small', style: 'margin-top:8px' }, 'הנתונים מ-OpenStreetMap (ODbL) ואינם מאומתים; שביל שחסר שם יחסר גם כאן. הקובץ נבנה מחדש פעם בחודש. תבליט וקווי גובה אינם חלק מהקובץ ונשמרים לכל מסלול ב"הכן לאופליין". ההורדה גדולה, ועדיף לבצע אותה ב-Wi-Fi.'),
+    );
+  };
+  const runRegion = async () => {
+    if (regionBusy) return;
+    if (navigator.onLine === false) { regionMsg = 'אין רשת כרגע.'; return renderRegion(); }
+    regionBusy = true;
+    regionMsg = '';
+    regionAbort = new AbortController();
+    renderRegion();
+    bar.classList.remove('hidden');
+    const fill = bar.firstElementChild as HTMLElement;
+    try {
+      await navigator.storage?.persist?.().catch(() => false);
+      manifest = await fetchManifest(regionBaseUrl());
+      regionState = await downloadRegion(regionBaseUrl(), manifest, regionState, {
+        store: chunkStore, signal: regionAbort.signal,
+        save: async (st: RegionState) => { regionState = st; await putRegion(st); },
+        onProgress: (p) => {
+          fill.style.width = `${Math.round((p.doneBytes / p.totalBytes) * 100)}%`;
+          barText.textContent = `${fmtBytes(p.doneBytes)} מתוך ${fmtBytes(p.totalBytes)}`;
+        },
+      });
+      barText.textContent = 'שומר גופנים וסמלים…';
+      const assets = await downloadStyleAssets({ signal: regionAbort.signal });
+      regionMsg = assets.failed ? `המפה ירדה, אבל ${assets.failed} קובצי גופנים וסמלים לא נשמרו. לחץ שוב כדי להשלים.` : 'מפת ישראל בטלפון ומוכנה לשימוש בלי רשת.';
+      if (assets.failed && regionState) { regionState = { ...regionState, builtAt: regionState.builtAt }; }
+    } catch (e) {
+      regionState = (await getRegion(REGION).catch(() => undefined)) ?? regionState;
+      regionMsg = e instanceof RegionError || e instanceof PackError ? e.message : 'ההורדה נכשלה: ' + (e as Error).message;
+    } finally {
+      regionBusy = false;
+      regionAbort = null;
+      bar.classList.add('hidden');
+      barText.textContent = '';
+      renderRegion();
+    }
+  };
+  renderRegion();
+  if (import.meta.env.PROD && navigator.onLine !== false) {
+    fetchManifest(regionBaseUrl()).then((m) => { manifest = m; renderRegion(); }).catch((e) => { if (!regionState) { regionMsg = (e as Error).message; renderRegion(); } });
+  }
+  cleanup = () => regionAbort?.abort();
+
   set(app,
     topBar('מפות שמורות', true),
-    h('p', { class: 'muted' }, 'מפת אופליין נשמרת לכל מסלול בנפרד, מתוך מסך המסלול ("הכן לאופליין"). כאן אפשר לפתוח, לשנות שם ולמחוק.'),
-    packs.length === 0 ? h('p', {}, 'עדיין לא נשמרה מפה לאופליין.') : null,
+    regionBox,
+    h('h2', {}, 'מפות לפי מסלול'),
+    h('p', { class: 'muted' }, 'מחוץ לישראל, ולתבליט וקווי גובה, המפה נשמרת לכל מסלול בנפרד מתוך מסך המסלול ("הכן לאופליין"). כאן אפשר לפתוח, לשנות שם ולמחוק.'),
+    packs.length === 0 ? h('p', {}, 'עדיין לא נשמרה מפה למסלול.') : null,
     ...packs.map((p) => {
       const t = packTotals(p);
       const trip = trips.get(p.tripId);
