@@ -180,8 +180,19 @@ async function buildStyle(): Promise<{ style: any; fromCache: boolean }> {
   style.sources.hike = {
     type: 'vector', tiles: ['twhike://{z}/{x}/{y}'], minzoom: 7, maxzoom: 14, bounds: REGION_BOUNDS,
   };
-  const poiColor = ['match', ['get', 'kind'], ['spring', 'water', 'waterfall'], '#0b6fd6', ['peak', 'saddle'], '#6b4423', ['camp', 'picnic', 'hut', 'shelter'], '#1b7f3b', 'viewpoint', '#b3261e', '#555555'];
+  const poiColor = ['match', ['get', 'kind'], ['spring', 'water', 'waterfall'], '#0b6fd6', ['peak', 'saddle'], '#6b4423', ['camp', 'picnic', 'hut', 'shelter'], '#1b7f3b', 'viewpoint', '#b3261e', 'parking', '#1e63d0', '#555555'];
+  const isMil = ['==', ['get', 'kind'], 'military'];
+  const areaColor = ['case', isMil, '#d9480f', '#2e7d32'];
   const hike = [
+    // שמורות טבע ושטחים צבאיים כפי שהם ממופים ב-OpenStreetMap. אינם שכבה רשמית של שטחי אש.
+    { id: 'hike-area', type: 'fill', source: 'hike', 'source-layer': 'area', paint: { 'fill-color': areaColor, 'fill-opacity': ['case', isMil, 0.13, 0.09] } },
+    { id: 'hike-area-line', type: 'line', source: 'hike', 'source-layer': 'area', minzoom: 10,
+      paint: { 'line-color': areaColor, 'line-opacity': 0.75, 'line-width': 1.4, 'line-dasharray': [4, 2] } },
+    // דרכי עפר ושבילים לא מסומנים בזום 11 עד 13 (מזום 14 הם מגיעים ממפת הבסיס)
+    { id: 'hike-way-track', type: 'line', source: 'hike', 'source-layer': 'way', maxzoom: 14, filter: ['==', ['get', 'kind'], 'track'],
+      layout: { 'line-join': 'round' }, paint: { 'line-color': '#7a5230', 'line-dasharray': [5, 2], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.5, 13, 1.1] } },
+    { id: 'hike-way-path', type: 'line', source: 'hike', 'source-layer': 'way', maxzoom: 14, filter: ['==', ['get', 'kind'], 'path'],
+      layout: { 'line-join': 'round' }, paint: { 'line-color': '#5b3a1e', 'line-dasharray': [2, 1.5], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.6, 13, 1] } },
     { id: 'hike-trail-case', type: 'line', source: 'hike', 'source-layer': 'trail', layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': '#ffffff', 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2.5, 13, 5, 17, 9] } },
     { id: 'hike-trail', type: 'line', source: 'hike', 'source-layer': 'trail', layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -190,11 +201,17 @@ async function buildStyle(): Promise<{ style: any; fromCache: boolean }> {
       layout: { 'symbol-placement': 'line', 'symbol-spacing': 400, 'text-field': ['coalesce', ['get', 'name'], ['get', 'ref']], 'text-size': 12, 'text-font': ['Noto Sans Bold'] },
       paint: { 'text-color': '#222222', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.8 } },
     { id: 'hike-poi', type: 'circle', source: 'hike', 'source-layer': 'hike_poi', minzoom: 12, filter: ['!=', ['get', 'kind'], 'guidepost'],
-      paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 3, 15, 5.5], 'circle-color': poiColor, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } },
+      paint: { 'circle-radius': ['case', ['==', ['get', 'kind'], 'parking'], 7, ['interpolate', ['linear'], ['zoom'], 12, 3, 15, 5.5]], 'circle-color': poiColor, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } },
     { id: 'hike-poi-label', type: 'symbol', source: 'hike', 'source-layer': 'hike_poi', minzoom: 13, filter: ['all', ['!=', ['get', 'kind'], 'guidepost'], ['any', ['has', 'name'], ['has', 'ele']]],
       layout: { 'text-field': ['case', ['all', ['has', 'name'], ['has', 'ele']], ['concat', ['get', 'name'], '\n', ['to-string', ['get', 'ele']], ' m'], ['has', 'name'], ['get', 'name'], ['concat', ['to-string', ['get', 'ele']], ' m']],
         'text-size': 11.5, 'text-font': ['Noto Sans Regular'], 'text-anchor': 'top', 'text-offset': [0, 0.6], 'text-max-width': 8, 'text-optional': true },
       paint: { 'text-color': poiColor, 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.5 } },
+    { id: 'hike-parking', type: 'symbol', source: 'hike', 'source-layer': 'hike_poi', minzoom: 13, filter: ['==', ['get', 'kind'], 'parking'],
+      layout: { 'text-field': 'P', 'text-size': 10, 'text-font': ['Noto Sans Bold'], 'text-allow-overlap': true },
+      paint: { 'text-color': '#ffffff' } },
+    { id: 'hike-area-label', type: 'symbol', source: 'hike', 'source-layer': 'area_label', minzoom: 11,
+      layout: { 'text-field': ['case', isMil, ['concat', ['get', 'name'], '\n(שטח צבאי)'], ['get', 'name']], 'text-size': 12, 'text-font': ['Noto Sans Regular'], 'text-max-width': 7 },
+      paint: { 'text-color': ['case', isMil, '#a63a0a', '#1f6b2a'], 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.4 } },
   ];
   const firstSym = layers.findIndex((l) => l.type === 'symbol' && l.id !== 'tw-contour-label');
   layers.splice(firstSym < 0 ? layers.length : firstSym, 0, ...hike);
@@ -312,7 +329,7 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     vis('tw-hillshade', layers.hillshade);
     vis('tw-contour', layers.contours);
     vis('tw-contour-label', layers.contours);
-    for (const id of ['trails-case', 'trails-line', 'trails-label', 'hike-trail-case', 'hike-trail', 'hike-trail-label', 'hike-poi', 'hike-poi-label']) vis(id, layers.trails);
+    for (const id of ['trails-case', 'trails-line', 'trails-label', 'hike-trail-case', 'hike-trail', 'hike-trail-label', 'hike-poi', 'hike-poi-label', 'hike-parking', 'hike-way-track', 'hike-way-path']) vis(id, layers.trails);
   };
   const applyTrails = () => src('trails')?.setData(trails ? { type: 'FeatureCollection', features: trails.features } as any : empty);
   const applyPosition = () => {

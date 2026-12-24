@@ -78,13 +78,32 @@ public class TrekTrails implements Profile {
           .setBufferPixels(8);
       }
     }
-    if (f.isPoint()) {
+    // דרכי עפר ושבילים לא מסומנים. במפת הבסיס הם מופיעים רק מזום 14; כאן הם נוספים לזום 11 עד 13.
+    if (f.canBeLine() && f.hasTag("highway", "track", "path", "bridleway") && !f.hasTag("access", "private", "no")) {
+      boolean track = f.hasTag("highway", "track");
+      features.line("way")
+        .setAttr("kind", track ? "track" : "path")
+        .setZoomRange(track ? 11 : 12, 13)
+        .setMinPixelSize(0)
+        .setBufferPixels(4);
+    }
+    // שמורות טבע וגנים לאומיים, ושטחים צבאיים, כפי שהם ממופים ב-OpenStreetMap (לא שכבה רשמית)
+    if (f.canBePolygon()) {
+      String area = f.hasTag("landuse", "military") || f.hasTag("military", "danger_area", "range", "training_area") ? "military"
+        : f.hasTag("leisure", "nature_reserve") || f.hasTag("boundary", "national_park", "protected_area") ? "protected" : null;
+      if (area != null) {
+        String name = clip(f.getTag("name:he") != null ? f.getTag("name:he") : f.getTag("name"), 80);
+        features.polygon("area").setAttr("kind", area).setAttr("name", name).setMinZoom(9).setMinPixelSize(2).setBufferPixels(4);
+        if (name != null) features.pointOnSurface("area_label").setAttr("kind", area).setAttr("name", name).setMinZoom(11).setBufferPixels(64);
+      }
+    }
+    if (f.isPoint() || (f.canBePolygon() && f.hasTag("amenity", "parking"))) {
       String kind = poiKind(f);
       if (kind != null) {
-        var p = features.point("hike_poi")
+        var p = (f.isPoint() ? features.point("hike_poi") : features.pointOnSurface("hike_poi"))
           .setAttr("kind", kind)
           .setAttr("name", clip(f.getTag("name:he") != null ? f.getTag("name:he") : f.getTag("name"), 80))
-          .setMinZoom(kind.equals("peak") || kind.equals("hut") ? 11 : 12)
+          .setMinZoom(kind.equals("peak") || kind.equals("hut") ? 11 : kind.equals("parking") ? 13 : 12)
           .setBufferPixels(32);
         Object ele = f.getTag("ele");
         if (ele != null && ele.toString().matches("-?\\d{1,4}(\\.\\d+)?")) p.setAttr("ele", Math.round(Double.parseDouble(ele.toString())));
@@ -109,6 +128,7 @@ public class TrekTrails implements Profile {
     if (f.hasTag("tourism", "alpine_hut", "wilderness_hut")) return "hut";
     if (f.hasTag("amenity", "shelter")) return "shelter";
     if (f.hasTag("information", "guidepost")) return "guidepost";
+    if (f.hasTag("amenity", "parking") && !f.hasTag("access", "private", "no", "customers", "permit") && !f.hasTag("parking", "underground", "street_side", "lane")) return "parking";
     return null;
   }
 
@@ -118,6 +138,7 @@ public class TrekTrails implements Profile {
       // מאחד מקטעים רצופים של אותו שביל ומפשט לפי רמת הזום
       return FeatureMerge.mergeLineStrings(items, 0, zoom >= 14 ? 0.0 : 0.15, 8);
     }
+    if ("way".equals(layer)) return FeatureMerge.mergeLineStrings(items, 0.5, 0.2, 4);
     return items;
   }
 
