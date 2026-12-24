@@ -24,8 +24,11 @@ import { trackStats, type Track } from './nav';
 import { checkFlood, floodLevel, hasFlowGrid, loadFlowGrid } from './flood';
 import { HydroError } from './hydro';
 import { alertsCard, alertsSettingsCard, firingZoneCard } from './alertsui';
+import { newPlanState, renderPlanning } from './planui';
+import { snapshot } from './planning';
+import { fetchAir } from './airq';
 
-const VERSION = '0.6.0 (אזהרות)';
+const VERSION = '0.7.0 (תכנון)';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -256,6 +259,8 @@ async function viewTrip(id: string) {
   const canvas = h('canvas', { class: 'profile', role: 'img', 'aria-label': 'פרופיל גובה של המסלול' });
   const readout = h('div', { class: 'readout' }, 'גע בפרופיל כדי לראות גובה ושעת הגעה בנקודה.');
   const planBox = h('div', { class: 'card' });
+  const planningBox = h('div', { class: 'card' });
+  const planState = newPlanState();
   const forecastBox = h('div', {});
   const sourceBox = h('div', { class: 'card small' });
   const progress = h('div', { class: 'progress hidden' }, h('div', {}));
@@ -491,6 +496,7 @@ async function viewTrip(id: string) {
     recompute();
     renderBanner();
     renderFlood();
+    renderPlanning(planningBox, { trip, d, a, settings, save: () => putTrip(trip), setDeparture: (utc) => { trip.plan.departUtc = utc; void putTrip(trip).then(() => refresh()); renderAll(); } }, planState);
     renderStats();
     renderProfile();
     renderPlan();
@@ -535,8 +541,21 @@ async function viewTrip(id: string) {
         onProgress: (done, total) => (bar.style.width = `${Math.round((done / total) * 100)}%`),
       });
       trip.forecast = forecast;
+      // שומרים את שתי הבדיקות האחרונות, כדי להראות מה השתנה
+      const snap = snapshot(assess(forecast, d.arriveAt, settings.thresholds, trip.tz), forecast.fetchedAt, trip.plan.departUtc);
+      if (trip.lastCheck) trip.prevCheck = trip.lastCheck;
+      trip.lastCheck = snap;
       await putTrip(trip);
       ok = true;
+      // אבק ואיכות אוויר: שלוש נקודות, בקשה אחת
+      trip.airError = '';
+      try {
+        const mid = Math.floor(trip.lat.length / 2), last = trip.lat.length - 1;
+        trip.air = await fetchAir([0, mid, last].map((i) => ({ lat: trip.lat[i], lon: trip.lon[i] })), trip.plan.departUtc, d.timeline.endUtc);
+      } catch (e) {
+        trip.airError = e instanceof ForecastError ? e.message.replace(/Open-Meteo/g, 'Open-Meteo Air Quality') : 'בדיקת איכות האוויר נכשלה.';
+      }
+      await putTrip(trip);
       // גשם במעלה האגן: בדיקה נפרדת. כישלון שלה אינו מבטל את התחזית, אבל מוצג כתקלה ולא כ"אין גשם".
       floodError = '';
       try {
@@ -809,6 +828,8 @@ async function viewTrip(id: string) {
     h('div', { class: 'card' }, h('h2', {}, 'פרופיל גובה'), canvas, readout),
     planBox,
     refreshBtn, progress,
+    h('div', { style: 'height:12px' }),
+    planningBox,
     h('div', { style: 'height:12px' }),
     offBox,
     forecastBox, sourceBox,

@@ -53,6 +53,13 @@ export interface Trip {
   forecast: Forecast | null;
   /** בדיקת גשם במעלה האגן האחרונה, אם בוצעה */
   flood?: import('./flood').FloodCheck | null;
+  /** שתי הבדיקות האחרונות של התחזית, להצגת "מה השתנה" */
+  lastCheck?: import('./planning').Snapshot | null;
+  prevCheck?: import('./planning').Snapshot | null;
+  /** נקודות מים, מחסה ומילוט מ-OpenStreetMap */
+  pois?: import('./poi').RoutePois | null;
+  air?: import('./airq').AirQuality | null;
+  airError?: string;
   warnings: string[];
 }
 

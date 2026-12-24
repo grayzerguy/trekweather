@@ -162,6 +162,10 @@ html.navmode footer { display: none; }
 .needle i { width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 11px solid var(--l3); margin-bottom: 1px; }
 .fab.compass.on .needle i { border-bottom-color: #fff; }
 
+table.plain { width: 100%; border-collapse: collapse; margin: 6px 0; }
+table.plain td { padding: 6px 4px; border-bottom: 1px solid var(--border, #d0d5dd); vertical-align: top; }
+ul.gear { padding-inline-start: 20px; margin: 6px 0; }
+ul.gear li { margin-bottom: 8px; }
 .ok { background: var(--l0bg, #e6f4ea); border: 2px solid var(--l0, #2e7d32); border-radius: 12px; padding: 10px; margin-bottom: 12px; font-size: 0.95rem; }
 .card h3 { font-size: 1.05rem; margin: 14px 0 6px; }
 button.small { min-height: 40px; padding: 6px 12px; }
