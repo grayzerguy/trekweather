@@ -105,7 +105,8 @@ describe('סימון שבילים', () => {
     expect(b[2] - 33.2).toBeCloseTo(0.0135, 3);
     const q = overpassQuery(b);
     expect(q).toContain('relation["route"~"^(hiking|foot)$"]');
-    expect(q).toContain('out tags geom(');
+    expect(q).toContain(';out geom(');
+    expect(q).not.toContain('out tags');
   });
   const sample = {
     elements: [

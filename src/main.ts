@@ -537,7 +537,7 @@ async function viewTrip(id: string) {
               + (pack.remaining ? `. נותרו ${pack.remaining} להורדה` : '') + (pack.failed ? `. ${pack.failed} נכשלו` : '')),
         !pack ? row('none', 'תבליט וקווי גובה', 'לא נשמרו')
           : row(t!.terrain.n ? 'ok' : 'fail', 'תבליט וקווי גובה', t!.terrain.n ? `${t!.terrain.n} אריחים, ${fmtBytes(t!.terrain.bytes)}` : 'לא ירדו'),
-        trails ? row('ok', 'סימון שבילים', `${trails.features.length} שבילים, נכון ל-${fmtDayTime(trails.fetchedAt, trip.tz)}`)
+        trails ? row(trailsError ? 'part' : 'ok', 'סימון שבילים', (trails.features.length ? `${trails.features.length} שבילים` : 'לא נמצאו שבילים מסומנים באזור') + `, נכון ל-${fmtDayTime(trails.fetchedAt, trip.tz)}` + (trailsError ? `. העדכון האחרון נכשל: ${trailsError}` : ''))
           : row(trailsError ? 'fail' : 'none', 'סימון שבילים', trailsError || 'לא נשמר'),
         row('none', 'אזהרות', 'עוד לא קיימות באפליקציה (שלב 3). לפני היציאה בדוק אזהרות באתר השירות המטאורולוגי.'),
         persisted == null ? null : row(persisted ? 'ok' : 'part', 'אחסון קבוע',
@@ -576,7 +576,7 @@ async function viewTrip(id: string) {
       offStatus.textContent = 'מעדכן תחזית…';
       if (!(await refresh())) problems.push('התחזית לא עודכנה');
       offStatus.textContent = 'טוען סימון שבילים…';
-      if (!(await loadTrails())) problems.push('סימון השבילים לא נטען');
+      if (!(await loadTrails())) problems.push('סימון השבילים לא עודכן (' + trailsError.replace(/\.$/, '') + ')');
       renderToggles();
       offStatus.textContent = 'מוריד מפה…';
       const result = await downloadPack(trip, {

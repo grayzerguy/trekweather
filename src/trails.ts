@@ -27,9 +27,10 @@ export function routeBbox(lat: number[], lon: number[], marginM = 1500): [number
   return [s - dLat, w - dLon, n + dLat, e + dLon];
 }
 
+/** "out geom" ולא "out tags geom": ברמת tags ה-API אינו מחזיר את חברי היחס, ובלעדיהם אין גיאומטריה */
 export function overpassQuery(bbox: [number, number, number, number]): string {
   const b = bbox.map((v) => v.toFixed(5)).join(',');
-  return `[out:json][timeout:25][maxsize:16777216];relation["route"~"^(hiking|foot)$"](${b});out tags geom(${b});`;
+  return `[out:json][timeout:25][maxsize:16777216];relation["route"~"^(hiking|foot)$"](${b});out geom(${b});`;
 }
 
 const NAMED: Record<string, string> = {
