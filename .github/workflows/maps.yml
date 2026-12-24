@@ -1,6 +1,7 @@
 name: Build maps
 
-# בונה את מפת הטיולים של ישראל מנתוני OpenStreetMap: מפת בסיס ושכבת שבילים מסומנים, כקובצי PMTiles.
+# בונה את מפת הטיולים של ישראל מנתוני OpenStreetMap: מפת בסיס ושכבת שבילים מסומנים, כקובצי PMTiles,
+# ואת רשת כיווני הזרימה לאזהרת "גשם במעלה האגן" ממודל גבהים.
 # הקבצים נשמרים ב-Release בשם maps, ופריסת האתר מצרפת אותם.
 on:
   workflow_dispatch:
@@ -46,6 +47,10 @@ jobs:
         run: java -Xmx10g -jar planetiler.jar --download --area="$AREA" --output=data/base.pmtiles --force
       - name: Build hiking overlay
         run: java -Xmx6g -cp planetiler.jar mapbuild/TrekTrails.java --area="$AREA" --output=data/trails.pmtiles --force
+      - name: Build flow-direction grid (upstream rain warnings)
+        run: |
+          pip install --quiet numpy pillow
+          python3 mapbuild/flowgrid.py data/flowtiles data/flow.bin.gz
       - name: Inspect
         run: |
           ls -la data/*.pmtiles
@@ -57,7 +62,7 @@ jobs:
           node -e "
           const fs=require('fs');
           const f=(n)=>({file:n,bytes:fs.statSync('data/'+n).size});
-          fs.writeFileSync('data/maps.json',JSON.stringify({region:'israel',name:'ישראל',builtAt:new Date().toISOString(),source:'OpenStreetMap (Geofabrik extract: '+process.env.AREA+')',files:{base:f('base.pmtiles'),trails:f('trails.pmtiles')}},null,1));
+          fs.writeFileSync('data/maps.json',JSON.stringify({region:'israel',name:'ישראל',builtAt:new Date().toISOString(),source:'OpenStreetMap (Geofabrik extract: '+process.env.AREA+')',files:{base:f('base.pmtiles'),trails:f('trails.pmtiles'),flow:f('flow.bin.gz')}},null,1));
           "
           cat data/maps.json
       - name: Publish to release
@@ -65,5 +70,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view maps >/dev/null 2>&1 || gh release create maps --title "Map data" --notes "Hiking map files built from OpenStreetMap data (ODbL). Rebuilt monthly by the Build maps workflow."
-          gh release upload maps data/base.pmtiles data/trails.pmtiles data/maps.json --clobber
+          gh release upload maps data/base.pmtiles data/trails.pmtiles data/flow.bin.gz data/maps.json --clobber
           gh workflow run deploy.yml --ref main

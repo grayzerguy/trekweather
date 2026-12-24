@@ -11,6 +11,10 @@ export interface Thresholds {
   snow: [number, number, number];
   /** מדד UV */
   uv: [number, number, number];
+  /** גשם חזוי באגן שמעל המסלול, במ"מ ב-24 השעות שלפני ההגעה */
+  upstreamRain: [number, number, number];
+  /** שטח היקוות מינימלי (קמ"ר) כדי שקטע מסלול ייחשב "בנחל" */
+  wadiMinKm2: number;
   /** CAPE ב-J/kg: זהירות, אזהרה (רק כשיש משקעים בתחזית) */
   cape: [number, number];
   /** פערים בין מודלים שמעליהם "ודאות נמוכה" */
@@ -55,6 +59,8 @@ export const DEFAULT_SETTINGS: Settings = {
     snow: [0.1, 1, 2.5],
     uv: [6, 8, 11],
     cape: [1000, 2500],
+    upstreamRain: [0.5, 5, 20],
+    wadiMinKm2: 3,
     spreadTemp: 5,
     spreadGust: 25,
     spreadRain: 2.5,
@@ -114,6 +120,13 @@ export const THRESHOLD_INFO: { key: keyof Thresholds; label: string; unit: strin
     label: 'קרינת UV',
     unit: 'מדד',
     source: 'מדד ה-UV העולמי של WHO: 6–7 גבוה, 8–10 גבוה מאוד, 11 ומעלה קיצוני.',
+  },
+  {
+    key: 'upstreamRain',
+    label: 'גשם במעלה האגן',
+    unit: 'מ"מ ב-24 שעות',
+    source:
+      'אין סף רשמי שמעליו נחל שוטף: זה תלוי בעוצמת הגשם, בקרקע ובגודל האגן. הערכים נקבעו באפליקציה ומחמירים בכוונה, ונבדקים מול הנקודה והמודל הרטובים ביותר באגן. במדבר גם גשם מועט במעלה עלול להספיק. הבדיקה אינה מחליפה את אזהרות השירות המטאורולוגי.',
   },
   {
     key: 'cape',

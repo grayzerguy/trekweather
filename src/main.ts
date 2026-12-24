@@ -21,8 +21,10 @@ import { drawProfile } from './profile';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import type { RouteMap } from './map';
 import { trackStats, type Track } from './nav';
+import { checkFlood, floodLevel, hasFlowGrid, loadFlowGrid } from './flood';
+import { HydroError } from './hydro';
 
-const VERSION = '0.4.0 (ניווט)';
+const VERSION = '0.5.0 (שיטפונות)';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -238,6 +240,9 @@ async function viewTrip(id: string) {
   if (inRegion) trails = null;
 
   const bannerBox = h('div', {});
+  const floodBox = h('div', {});
+  let floodError = '';
+  let flowSaved = false;
   const msgBox = h('div', {});
   const mapNote = h('div', {});
   const togglesBox = h('div', { class: 'toggles' });
@@ -427,9 +432,62 @@ async function viewTrip(id: string) {
     );
   }
 
+  function renderFlood() {
+    const f = trip.flood ?? null;
+    const kmRange = (r: { fromM: number; toM: number }) => (r.toM - r.fromM < 200 ? `ק"מ ${km(r.fromM)} (חציית נחל)` : `ק"מ \u2066${km(r.fromM)}–${km(r.toM)}\u2069`);
+    const links = h('p', { class: 'muted small' }, 'האגנים מחושבים ממודל גבהים ואינם מיפוי רשמי, והתחזית עלולה לפספס תא גשם מקומי. שיטפון יכול להגיע גם כשבמסלול עצמו יבש ושמיים בהירים. לפני הליכה בנחל בדוק את ',
+      h('a', { href: 'https://ims.gov.il/he/warnings', target: '_blank', rel: 'noopener' }, 'אזהרות השירות המטאורולוגי'), ' ואת מוקד רשות הטבע והגנים ', h('a', { href: 'tel:*3639' }, '*3639'), '.');
+    if (floodError) {
+      set(floodBox, h('div', { class: 'card' }, h('h2', {}, 'גשם במעלה האגן'),
+        h('div', { class: 'err', role: 'alert' }, floodError, f ? ` מוצגת הבדיקה הקודמת, מ-${fmtDayTime(f.checkedAt, trip.tz)}.` : ' אין תוצאה להציג, וזה אינו אומר שאין סכנה.'), f ? null : links));
+      if (!f) return;
+    }
+    if (!f) {
+      if (!floodError) set(floodBox, trip.forecast ? h('div', { class: 'card' }, h('h2', {}, 'גשם במעלה האגן'), h('p', {}, 'עדיין לא נבדק למסלול הזה. לחץ "עדכן תחזית".'), links) : null);
+      return;
+    }
+    const head = [h('h2', {}, 'גשם במעלה האגן'), floodError ? h('div', { class: 'err', role: 'alert' }, floodError + ` מוצגת הבדיקה הקודמת, מ-${fmtDayTime(f.checkedAt, trip.tz)}.`) : null];
+    if (f.status === 'outside') {
+      set(floodBox, h('div', { class: 'card' }, ...head, h('p', {}, 'המסלול מחוץ לאזור שיש לו נתוני אגנים באפליקציה (ישראל וסביבתה), ולכן הגשם במעלה האגן לא נבדק. זה אינו אומר שאין סכנת שיטפון.')));
+      return;
+    }
+    const age = Date.now() - f.checkedAt;
+    const asOf = `נכון לתחזית שנמשכה ב-${fmtDayTime(f.checkedAt, trip.tz)} (${fmtAge(age)})`;
+    const items = f.reaches.map((r) => {
+      const rain = r.rain;
+      const area = `אגן של כ-${fmt(r.areaKm2 < 10 ? Math.round(r.areaKm2) : Math.round(r.areaKm2 / 5) * 5)} קמ"ר${r.truncated ? ' ומעלה (נבדק החלק הקרוב)' : ''}`;
+      let cls = 'lvx', text: (Node | string)[];
+      if (rain.level == null) {
+        text = ['אין מספיק נתוני תחזית לחלון הזה. לא ידוע אם צפוי גשם באגן.'];
+      } else if (rain.level === 0) {
+        cls = 'lv0';
+        text = [`לא נחזה גשם באגן ב-24 השעות שלפני ההגעה, ${asOf}. זה אינו אישור שאין סכנת שיטפון.`];
+      } else {
+        cls = 'lv' + rain.level;
+        text = [h('b', {}, 'נחזה גשם במעלה האגן: '), `עד ${fmt(rain.maxSumMm, 1)} מ"מ ב-24 השעות שלפני ההגעה`,
+          rain.peakAt ? `, שיא של ${fmt(rain.maxRateMm, 1)} מ"מ לשעה ב${fmtDayTime(rain.peakAt, trip.tz)}` : '',
+          rain.wettestModel ? ` (${modelLabel(rain.wettestModel)}; ${rain.modelsWithRain} מתוך ${rain.models} מודלים חוזים גשם)` : '', '.',
+          rain.coverage < 0.75 ? ' הנתונים מכסים רק חלק מהחלון.' : ''];
+      }
+      return h('div', { class: `nav-wx ${cls}` }, h('b', {}, kmRange(r)), `: ${area}, ${r.points} נקודות דגימה.`, h('div', {}, ...text));
+    });
+    const level = floodLevel(f);
+    set(floodBox,
+      level != null && level >= 1 ? h('div', { class: `banner lv${level}`, role: 'alert' }, 'גשם במעלה האגן: ', f.reaches.filter((r) => (r.rain.level ?? 0) >= 1).map(kmRange).join(', '), '.',
+        h('div', { class: 'sub' }, 'המסלול עובר בנחל שבאגן שלו נחזה גשם. הפרטים למטה.')) : null,
+      h('div', { class: 'card' }, ...head,
+        f.reaches.length === 0 ? h('p', {}, `לא זוהה במסלול קטע בנחל עם אגן של ${fmt(f.minKm2)} קמ"ר ומעלה, ${asOf.replace('נכון לתחזית שנמשכה', 'בבדיקה')}. הזיהוי מחושב ממודל גבהים ועלול לפספס ערוצים קטנים.`) : null,
+        ...items,
+        f.dropped ? h('p', { class: 'muted small' }, `${f.dropped} קטעי נחל קטנים נוספים לא נבדקו.`) : null,
+        f.partlyOutside ? h('p', { class: 'muted small' }, 'חלק מהמסלול מחוץ לאזור נתוני האגנים ולא נבדק.') : null,
+        age > 6 * 3600000 ? h('div', { class: 'note' }, 'הבדיקה ישנה. עדכן תחזית לפני היציאה.') : null,
+        links));
+  }
+
   function renderAll() {
     recompute();
     renderBanner();
+    renderFlood();
     renderStats();
     renderProfile();
     renderPlan();
@@ -476,6 +534,16 @@ async function viewTrip(id: string) {
       trip.forecast = forecast;
       await putTrip(trip);
       ok = true;
+      // גשם במעלה האגן: בדיקה נפרדת. כישלון שלה אינו מבטל את התחזית, אבל מוצג כתקלה ולא כ"אין גשם".
+      floodError = '';
+      try {
+        const grid = await loadFlowGrid(regionBaseUrl());
+        flowSaved = true;
+        trip.flood = await checkFlood(grid, { lat: trip.lat, lon: trip.lon, dist: d.dist, arriveAt: d.arriveAt, minKm2: settings.thresholds.wadiMinKm2, thresholds: settings.thresholds.upstreamRain, models: settings.models });
+        await putTrip(trip);
+      } catch (e) {
+        floodError = e instanceof HydroError ? e.message : 'בדיקת הגשם במעלה האגן נכשלה. ' + (e as Error).message;
+      }
     } catch (e) {
       const text = e instanceof ForecastError ? e.message : 'עדכון התחזית נכשל: ' + (e as Error).message;
       error(trip.forecast ? `${text} מוצגת התחזית הקודמת, שנמשכה ${fmtAge(Date.now() - trip.forecast.fetchedAt)}.` : `${text} אין תחזית להציג.`);
@@ -566,7 +634,10 @@ async function viewTrip(id: string) {
         inRegion ? row(regionReady ? 'ok' : 'none', 'מפת ישראל: שבילים מסומנים', regionReady ? `בטלפון, נבנתה ב-${fmtDay(Date.parse(region!.builtAt), trip.tz)}. כוללת את מפת האזור כולו` : 'לא ירדה. בלי רשת לא יוצגו שבילים מסומנים. להורדה: "מפות שמורות"')
         : trails ? row(trailsError ? 'part' : 'ok', 'סימון שבילים', (trails.features.length ? `${trails.features.length} שבילים` : 'לא נמצאו שבילים מסומנים באזור') + `, נכון ל-${fmtDayTime(trails.fetchedAt, trip.tz)}` + (trailsError ? `. העדכון האחרון נכשל: ${trailsError}` : ''))
           : row(trailsError ? 'fail' : 'none', 'סימון שבילים', trailsError || 'לא נשמר'),
-        row('none', 'אזהרות', 'עוד לא קיימות באפליקציה (שלב 3). לפני היציאה בדוק אזהרות באתר השירות המטאורולוגי.'),
+        !trip.flood ? row('none', 'גשם במעלה האגן', 'לא נבדק')
+          : trip.flood.status === 'outside' ? row('none', 'גשם במעלה האגן', 'אין נתוני אגנים לאזור הזה')
+          : row(flowSaved ? 'ok' : 'part', 'גשם במעלה האגן', `נבדק ${fmtAge(Date.now() - trip.flood.checkedAt)}, ${trip.flood.reaches.length} קטעי נחל. בלי רשת מוצגת הבדיקה השמורה`),
+        row('none', 'אזהרות רשמיות', 'עוד לא קיימות באפליקציה. לפני היציאה בדוק אזהרות באתר השירות המטאורולוגי.'),
         persisted == null ? null : row(persisted ? 'ok' : 'part', 'אחסון קבוע',
           persisted ? 'הדפדפן אישר שלא ימחק את הנתונים מעצמו' : 'הדפדפן לא אישר. הנתונים עלולים להימחק אם המקום בטלפון אוזל או אם האפליקציה לא נפתחת זמן רב. התקנה למסך הבית משפרת את הסיכוי לאישור.'),
       ),
@@ -727,7 +798,7 @@ async function viewTrip(id: string) {
   set(app, 
     topBar(trip.name, true),
     h('a', { class: 'btn primary block', href: `#/nav/${trip.id}`, style: 'margin-bottom:12px' }, 'התחל ניווט'),
-    bannerBox, msgBox,
+    bannerBox, floodBox, msgBox,
     shownWarnings.length ? h('div', { class: 'note' }, ...shownWarnings.map((w) => h('div', {}, w))) : null,
     mapNote, mapEl, legend, togglesBox,
     gpsBox,
@@ -758,6 +829,7 @@ async function viewTrip(id: string) {
   renderToggles();
   renderOffline();
   renderGps();
+  hasFlowGrid(regionBaseUrl()).then((v) => { flowSaved = v; if (alive) renderOffline(); }).catch(() => {});
   appShellInfo().then((info) => { shell = info; if (alive) renderOffline(); });
   navigator.storage?.persisted?.().then((v) => { persisted = v; if (alive) renderOffline(); }).catch(() => {});
 

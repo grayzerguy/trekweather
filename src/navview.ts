@@ -1,6 +1,7 @@
 /** מסך הניווט: מפה במסך מלא, מיקום וכיוון, התראת ירידה מהמסלול, הקלטה, ולוח תחתון עם התקדמות ומזג אוויר */
 import { assess, type Assessment } from './assess';
 import { download, fmt, h, km, num, set } from './dom';
+import { floodLevel } from './flood';
 import { parseGpx } from './gpx';
 import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
 import { createMap, type RouteMap } from './map';
@@ -369,6 +370,12 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
           h('div', { class: 'sub' }, `תחזית Open-Meteo, נמשכה ${fmtAge(age)}.`, age > 6 * 3600000 ? ' הנתונים ישנים. עדכון במסך פרטי הטיול.' : '', ' שעות ההגעה לפי התוכנית, לא לפי המיקום.')));
       } else {
         parts.push(h('p', { class: 'muted' }, 'אין תחזית שמורה למסלול הזה. אפשר למשוך אותה במסך פרטי הטיול.'));
+      }
+      const fl = floodLevel(trip.flood);
+      if (fl != null && fl >= 1) {
+        parts.push(h('div', { class: `nav-wx lv${fl}` }, h('b', {}, 'גשם במעלה האגן: '),
+          trip.flood!.reaches.filter((r) => (r.rain.level ?? 0) >= 1).map((r) => `ק"מ \u2066${km(r.fromM)}–${km(r.toM)}\u2069`).join(', '),
+          h('div', { class: 'sub' }, `נבדק ${fmtAge(now - trip.flood!.checkedAt)}. הפרטים במסך פרטי הטיול.`)));
       }
     } else if (fix) {
       const hd = heading();

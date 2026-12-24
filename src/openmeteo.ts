@@ -82,7 +82,7 @@ export function parseHourly(hourly: Record<string, unknown>, vars: string[], mod
 
 type FetchFn = (url: string) => Promise<Response>;
 
-async function getJson(url: string, fetchFn: FetchFn): Promise<any> {
+export async function getJson(url: string, fetchFn: FetchFn): Promise<any> {
   let res: Response;
   try {
     res = await fetchFn(url);

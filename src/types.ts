@@ -51,6 +51,8 @@ export interface Trip {
   tz: string;
   plan: Plan;
   forecast: Forecast | null;
+  /** בדיקת גשם במעלה האגן האחרונה, אם בוצעה */
+  flood?: import('./flood').FloodCheck | null;
   warnings: string[];
 }
 
