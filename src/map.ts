@@ -1,23 +1,148 @@
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import mlcontour from 'maplibre-contour';
 import type { Trip } from './types';
 import type { Derived } from './route';
 import type { PointAssessment } from './assess';
+import type { Trails } from './trails';
 import { indexAtDistance } from './geo';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
+import { cachedFetch, freshJson } from './mapcache';
+import { DEM_MAXZOOM, DEM_MINZOOM, DEM_TILES, MAP_MINZOOM, STYLE_URL } from './offline';
 
-export const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 // ה-worker של MapLibre נארז כקובץ של האפליקציה עצמה, כך שאין טעינת קוד משרת חיצוני
 maplibregl.setWorkerUrl(new URL(workerUrl, location.href).href);
+
+/**
+ * כל משאבי המפה נטענים דרך הפרוטוקול tw:// שרץ בדף עצמו: קודם ממטמון האופליין, ואחר כך מהרשת.
+ * כך המפה עובדת בלי רשת גם בדפדפנים שבהם בקשות מתוך worker אינן עוברות דרך service worker.
+ */
+const toHttps = (u: string) => 'https://' + u.slice('tw://'.length);
+const toTw = (u: string) => 'tw://' + u.slice('https://'.length);
+let protocolReady = false;
+let dem: InstanceType<typeof mlcontour.DemSource> | null = null;
+
+function setupProtocols() {
+  if (protocolReady) return;
+  protocolReady = true;
+  maplibregl.addProtocol('tw', async (params, abort) => {
+    const res = await cachedFetch(toHttps(params.url), abort.signal);
+    if (res.status === 204 || res.status === 404) return { data: new ArrayBuffer(0) };
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return { data: params.type === 'json' ? await res.json() : await res.arrayBuffer() };
+  });
+  // קווי גובה: נבנים בטלפון מאריחי הגובה. רץ בדף עצמו (בלי worker) כדי שהאריחים ייטענו ממטמון האופליין.
+  dem = new mlcontour.DemSource({ url: DEM_TILES, encoding: 'terrarium', maxzoom: DEM_MAXZOOM, worker: false, cacheSize: 60, timeoutMs: 15000 });
+  dem.manager = new mlcontour.LocalDemManager({
+    demUrlPattern: DEM_TILES, cacheSize: 60, encoding: 'terrarium', maxzoom: DEM_MAXZOOM, timeoutMs: 15000,
+    getTile: async (url, abort) => {
+      const res = await cachedFetch(url, abort.signal);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return { data: await res.blob() };
+    },
+  });
+  maplibregl.addProtocol(dem.sharedDemProtocolId, dem.sharedDemProtocolV4);
+  maplibregl.addProtocol(dem.contourProtocolId, dem.contourProtocolV4);
+}
+
+export interface Layers {
+  hillshade: boolean;
+  contours: boolean;
+  trails: boolean;
+}
+
+export interface Position {
+  lat: number;
+  lon: number;
+  accuracyM: number;
+  /** הנקודה הקרובה על המסלול */
+  onRoute?: { lat: number; lon: number } | null;
+}
 
 export interface RouteMap {
   setRisk(points: PointAssessment[] | null): void;
   setCursor(distM: number | null): void;
+  setLayers(layers: Layers): void;
+  setTrails(trails: Trails | null): void;
+  setPosition(pos: Position | null, follow?: boolean): void;
   destroy(): void;
 }
 
-export function createMap(container: HTMLElement, trip: Trip, d: Derived, onFail: (msg: string) => void): RouteMap {
+const HE_NAME = ['coalesce', ['get', 'name:he'], ['get', 'name:nonlatin'], ['get', 'name']];
+
+/** בונה את סגנון המפה: הסגנון של OpenFreeMap, עם כתובות דרך tw://, שמות בעברית, תבליט וקווי גובה */
+async function buildStyle(): Promise<{ style: any; fromCache: boolean }> {
+  const { json: style, fromCache } = await freshJson(STYLE_URL);
+  for (const src of Object.values<any>(style.sources ?? {})) {
+    if (src.type === 'vector' && typeof src.url === 'string') {
+      const tj = (await freshJson(src.url)).json;
+      delete src.url;
+      src.tiles = (tj.tiles as string[]).map(toTw);
+      src.minzoom = tj.minzoom ?? 0;
+      src.maxzoom = tj.maxzoom ?? 14;
+      src.attribution = tj.attribution;
+      if (tj.bounds) src.bounds = tj.bounds;
+    } else if (Array.isArray(src.tiles)) {
+      src.tiles = src.tiles.map((t: string) => (t.startsWith('https://') ? toTw(t) : t));
+    }
+  }
+  if (typeof style.glyphs === 'string') style.glyphs = toTw(style.glyphs);
+  if (typeof style.sprite === 'string') style.sprite = toTw(style.sprite);
+  for (const layer of style.layers ?? []) {
+    // שמות בעברית כשקיימים בנתוני OpenStreetMap
+    if (layer.type === 'symbol' && layer.layout?.['text-field'] && layer.id !== 'highway-shield' && !String(layer.id).startsWith('highway-shield')) {
+      layer.layout['text-field'] = HE_NAME;
+    }
+  }
+  style.sources.dem = {
+    type: 'raster-dem', tiles: [dem!.sharedDemProtocolUrl], tileSize: 512, encoding: 'terrarium', minzoom: DEM_MINZOOM, maxzoom: DEM_MAXZOOM,
+    attribution: '<a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">© Mapterhorn</a>',
+  };
+  style.sources.contours = {
+    type: 'vector', minzoom: 12, maxzoom: 13,
+    tiles: [dem!.contourProtocolUrl({ thresholds: { 12: [50, 250], 13: [20, 100] }, elevationKey: 'ele', levelKey: 'level', contourLayer: 'contours' })],
+  };
+  const terrain = [
+    { id: 'tw-hillshade', type: 'hillshade', source: 'dem', minzoom: DEM_MINZOOM,
+      paint: { 'hillshade-exaggeration': 0.4, 'hillshade-shadow-color': '#3d3324', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#5a4a32' } },
+    { id: 'tw-contour', type: 'line', source: 'contours', 'source-layer': 'contours', minzoom: 12,
+      paint: { 'line-color': '#8a5a2b', 'line-opacity': 0.55, 'line-width': ['match', ['get', 'level'], 1, 1.2, 0.5] } },
+    { id: 'tw-contour-label', type: 'symbol', source: 'contours', 'source-layer': 'contours', minzoom: 13, filter: ['>', ['get', 'level'], 0],
+      layout: { 'symbol-placement': 'line', 'text-size': 11, 'text-field': ['concat', ['number-format', ['get', 'ele'], {}], ' m'], 'text-font': ['Noto Sans Regular'] },
+      paint: { 'text-color': '#6b4423', 'text-halo-color': 'rgba(255,255,255,0.85)', 'text-halo-width': 1.2 } },
+  ];
+  const layers: any[] = style.layers ?? [];
+  const firstLine = layers.findIndex((l) => l.type === 'line');
+  layers.splice(firstLine < 0 ? layers.length : firstLine, 0, ...terrain);
+  style.layers = layers;
+  return { style, fromCache };
+}
+
+function circle(lat: number, lon: number, radiusM: number): [number, number][] {
+  const pts: [number, number][] = [];
+  const dLat = radiusM / 111195;
+  const dLon = radiusM / (111195 * Math.max(0.05, Math.cos((lat * Math.PI) / 180)));
+  for (let i = 0; i <= 48; i++) {
+    const a = (i / 48) * 2 * Math.PI;
+    pts.push([lon + dLon * Math.cos(a), lat + dLat * Math.sin(a)]);
+  }
+  return pts;
+}
+
+export async function createMap(container: HTMLElement, trip: Trip, d: Derived, initial: Layers, onFail: (msg: string) => void, onNote: (msg: string) => void): Promise<RouteMap | null> {
+  setupProtocols();
+  let built: { style: any; fromCache: boolean };
+  try {
+    built = await buildStyle();
+  } catch {
+    onFail(navigator.onLine === false
+      ? 'אין רשת, והמפה של המסלול הזה לא נשמרה לאופליין. המסלול והתחזית מוצגים בלי מפת רקע.'
+      : 'המפה לא נטענה (אין חיבור לשרת המפות). המסלול והתחזית מוצגים בלי מפת רקע.');
+    return null;
+  }
+  if (built.fromCache) onNote('המפה מוצגת מהעותק שנשמר לאופליין. מחוץ לאזור המסלול היא ריקה.');
+
   let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
   for (let i = 0; i < trip.lat.length; i++) {
     west = Math.min(west, trip.lon[i]); east = Math.max(east, trip.lon[i]);
@@ -25,13 +150,15 @@ export function createMap(container: HTMLElement, trip: Trip, d: Derived, onFail
   }
   const map = new maplibregl.Map({
     container,
-    style: STYLE_URL,
+    style: built.style,
     bounds: [west, south, east, north],
     fitBoundsOptions: { padding: 40, maxZoom: 15 },
     attributionControl: { compact: true },
     dragRotate: false,
     pitchWithRotate: false,
     cooperativeGestures: true,
+    minZoom: MAP_MINZOOM,
+    maxZoom: 18,
     locale: {
       'CooperativeGesturesHandler.WindowsHelpText': 'Ctrl + גלילה להגדלת המפה',
       'CooperativeGesturesHandler.MacHelpText': '⌘ + גלילה להגדלת המפה',
@@ -45,7 +172,11 @@ export function createMap(container: HTMLElement, trip: Trip, d: Derived, onFail
   let loaded = false;
   let failed = false;
   let pending: PointAssessment[] | null = null;
+  let layers = initial;
+  let trails: Trails | null = null;
+  let position: Position | null = null;
   const cursor = new maplibregl.Marker({ color: '#111418', scale: 0.7 });
+  const empty = { type: 'FeatureCollection' as const, features: [] };
 
   const segFeatures = (points: PointAssessment[] | null) =>
     riskSegments(d, points).map((s) => {
@@ -65,54 +196,91 @@ export function createMap(container: HTMLElement, trip: Trip, d: Derived, onFail
       };
     });
   const color: any = ['match', ['get', 'level'], 0, LEVEL_COLORS[0], 1, LEVEL_COLORS[1], 2, LEVEL_COLORS[2], 3, LEVEL_COLORS[3], MISSING_COLOR];
+  const src = (id: string) => map.getSource(id) as maplibregl.GeoJSONSource | undefined;
 
-  const apply = (points: PointAssessment[] | null) => {
-    (map.getSource('route') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: segFeatures(points) });
-    (map.getSource('samples') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: ptFeatures(points) });
+  const applyRisk = (points: PointAssessment[] | null) => {
+    src('route')?.setData({ type: 'FeatureCollection', features: segFeatures(points) });
+    src('samples')?.setData({ type: 'FeatureCollection', features: ptFeatures(points) });
+  };
+  const applyLayers = () => {
+    const vis = (id: string, on: boolean) => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
+    vis('tw-hillshade', layers.hillshade);
+    vis('tw-contour', layers.contours);
+    vis('tw-contour-label', layers.contours);
+    for (const id of ['trails-case', 'trails-line', 'trails-label']) vis(id, layers.trails);
+  };
+  const applyTrails = () => src('trails')?.setData(trails ? { type: 'FeatureCollection', features: trails.features } as any : empty);
+  const applyPosition = () => {
+    const f: any[] = [];
+    if (position) {
+      f.push({ type: 'Feature', properties: { kind: 'acc' }, geometry: { type: 'Polygon', coordinates: [circle(position.lat, position.lon, Math.max(5, position.accuracyM))] } });
+      if (position.onRoute) f.push({ type: 'Feature', properties: { kind: 'link' }, geometry: { type: 'LineString', coordinates: [[position.lon, position.lat], [position.onRoute.lon, position.onRoute.lat]] } });
+      f.push({ type: 'Feature', properties: { kind: 'me' }, geometry: { type: 'Point', coordinates: [position.lon, position.lat] } });
+    }
+    src('me')?.setData({ type: 'FeatureCollection', features: f });
   };
 
   map.on('load', () => {
     loaded = true;
-    // שמות בעברית כשקיימים בנתוני OpenStreetMap
-    for (const layer of map.getStyle().layers ?? []) {
-      if (layer.type === 'symbol' && (layer.layout as any)?.['text-field'] && layer.id !== 'highway-shield') {
-        try {
-          map.setLayoutProperty(layer.id, 'text-field', ['coalesce', ['get', 'name:he'], ['get', 'name:nonlatin'], ['get', 'name']]);
-        } catch {
-          /* שכבה שאינה תומכת בביטוי נשארת כמו שהיא */
-        }
-      }
-    }
-    map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    map.addSource('samples', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    const firstSymbol = map.getStyle().layers?.find((l) => l.type === 'symbol' && l.id !== 'tw-contour-label')?.id;
+    map.addSource('trails', { type: 'geojson', data: empty });
+    map.addLayer({ id: 'trails-case', type: 'line', source: 'trails', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 4.5, 'line-opacity': 0.8 } }, firstSymbol);
+    map.addLayer({ id: 'trails-line', type: 'line', source: 'trails', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 2.5, 'line-dasharray': [3, 1.5] } }, firstSymbol);
+    map.addLayer({
+      id: 'trails-label', type: 'symbol', source: 'trails', minzoom: 12,
+      layout: { 'symbol-placement': 'line', 'text-field': ['coalesce', ['get', 'name'], ['get', 'ref']], 'text-size': 12, 'text-font': ['Noto Sans Regular'], 'symbol-spacing': 350 },
+      paint: { 'text-color': '#222222', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.5 },
+    });
+    map.addSource('route', { type: 'geojson', data: empty });
+    map.addSource('samples', { type: 'geojson', data: empty });
+    map.addSource('me', { type: 'geojson', data: empty });
     map.addLayer({ id: 'route-case', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 9 } });
     map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': 5 } });
     map.addLayer({
       id: 'samples', type: 'circle', source: 'samples',
       paint: { 'circle-radius': ['case', ['==', ['get', 'peak'], 1], 8, 5], 'circle-color': color, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 },
     });
-    apply(pending);
+    map.addLayer({ id: 'me-acc', type: 'fill', source: 'me', filter: ['==', ['get', 'kind'], 'acc'], paint: { 'fill-color': '#0a84ff', 'fill-opacity': 0.15 } });
+    map.addLayer({ id: 'me-link', type: 'line', source: 'me', filter: ['==', ['get', 'kind'], 'link'], paint: { 'line-color': '#0a84ff', 'line-width': 2, 'line-dasharray': [1, 1.5] } });
+    map.addLayer({ id: 'me-dot', type: 'circle', source: 'me', filter: ['==', ['get', 'kind'], 'me'], paint: { 'circle-radius': 8, 'circle-color': '#0a84ff', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } });
+    applyRisk(pending);
+    applyTrails();
+    applyLayers();
+    applyPosition();
     const last = trip.lat.length - 1;
     new maplibregl.Marker({ color: '#1b7f3b', scale: 0.8 }).setLngLat([trip.lon[0], trip.lat[0]]).addTo(map);
     new maplibregl.Marker({ color: '#111418', scale: 0.8 }).setLngLat([trip.lon[last], trip.lat[last]]).addTo(map);
   });
   map.on('error', (e: unknown) => {
-    if (!loaded && !failed) {
+    if (!loaded && !failed && navigator.onLine !== false) {
       failed = true;
-      onFail('המפה לא נטענה (אין חיבור לשרת המפות). המסלול והתחזית מוצגים בלי מפת רקע.');
+      onNote('חלק מהמפה לא נטען (תקלה בחיבור לשרת המפות).');
     }
-    console.warn('map error', (e as any)?.error?.message ?? e);
+    if (import.meta.env.DEV) console.warn('map error', (e as any)?.error?.message ?? e);
   });
 
   return {
     setRisk(points) {
       pending = points;
-      if (loaded) apply(points);
+      if (loaded) applyRisk(points);
     },
     setCursor(distM) {
       if (distM == null) return void cursor.remove();
       const i = indexAtDistance(d.dist, distM);
       cursor.setLngLat([trip.lon[i], trip.lat[i]]).addTo(map);
+    },
+    setLayers(l) {
+      layers = l;
+      if (loaded) applyLayers();
+    },
+    setTrails(t) {
+      trails = t;
+      if (loaded) applyTrails();
+    },
+    setPosition(pos, follow) {
+      position = pos;
+      if (loaded) applyPosition();
+      if (pos && follow) map.easeTo({ center: [pos.lon, pos.lat], zoom: Math.max(map.getZoom(), 14), duration: 500 });
     },
     destroy() {
       map.remove();

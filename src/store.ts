@@ -1,8 +1,10 @@
 import type { Trip } from './types';
 import { mergeSettings, type Settings } from './settings';
+import type { Pack } from './offline';
+import type { Trails } from './trails';
 
 const DB = 'trekweather';
-const VERSION = 1;
+const VERSION = 2;
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -11,6 +13,9 @@ function open(): Promise<IDBDatabase> {
       const db = req.result;
       if (!db.objectStoreNames.contains('trips')) db.createObjectStore('trips', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+      // גרסה 2: חבילות מפה לאופליין וסימון שבילים, לפי מזהה הטיול
+      if (!db.objectStoreNames.contains('packs')) db.createObjectStore('packs', { keyPath: 'tripId' });
+      if (!db.objectStoreNames.contains('trails')) db.createObjectStore('trails');
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -37,6 +42,14 @@ export const listTrips = () => tx<Trip[]>('trips', 'readonly', (s) => s.getAll()
 export const getTrip = (id: string) => tx<Trip | undefined>('trips', 'readonly', (s) => s.get(id));
 export const putTrip = (trip: Trip) => tx('trips', 'readwrite', (s) => s.put(trip));
 export const deleteTrip = (id: string) => tx('trips', 'readwrite', (s) => s.delete(id));
+
+export const listPacks = () => tx<Pack[]>('packs', 'readonly', (s) => s.getAll());
+export const getPack = (tripId: string) => tx<Pack | undefined>('packs', 'readonly', (s) => s.get(tripId));
+export const putPack = (pack: Pack) => tx('packs', 'readwrite', (s) => s.put(pack));
+export const deletePack = (tripId: string) => tx('packs', 'readwrite', (s) => s.delete(tripId));
+export const getTrails = (tripId: string) => tx<Trails | undefined>('trails', 'readonly', (s) => s.get(tripId));
+export const putTrails = (tripId: string, trails: Trails) => tx('trails', 'readwrite', (s) => s.put(trails, tripId));
+export const deleteTrails = (tripId: string) => tx('trails', 'readwrite', (s) => s.delete(tripId));
 
 export async function loadSettings(): Promise<Settings> {
   try {

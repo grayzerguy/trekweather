@@ -30,6 +30,8 @@ export interface Settings {
   /** גובה מזערי בפסגה שממנו מחשבים רוח וטמפרטורה משכבות לחץ */
   peakLevelsMinEle: number;
   models: string[];
+  /** שכבות המפה המוצגות */
+  layers: { hillshade: boolean; contours: boolean; trails: boolean };
   thresholds: Thresholds;
 }
 
@@ -41,6 +43,7 @@ export const DEFAULT_SETTINGS: Settings = {
   stepKm: 2,
   peakLevelsMinEle: 1500,
   models: ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless'],
+  layers: { hillshade: true, contours: true, trails: true },
   thresholds: {
     gust: [39, 50, 62],
     windChill: [-10, -28, -40],
@@ -123,6 +126,7 @@ export function mergeSettings(saved: Partial<Settings> | null | undefined): Sett
   if (!saved) return s;
   Object.assign(s, saved);
   s.thresholds = { ...DEFAULT_SETTINGS.thresholds, ...(saved.thresholds ?? {}) };
+  s.layers = { ...DEFAULT_SETTINGS.layers, ...(saved.layers ?? {}) };
   if (!Array.isArray(s.models) || s.models.length === 0) s.models = DEFAULT_SETTINGS.models.slice();
   return s;
 }

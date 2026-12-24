@@ -8,14 +8,18 @@ import { calibrate } from './pace';
 import { fetchElevations, fetchForecast, ForecastError, type FetchPoint } from './openmeteo';
 import { assess, LEVEL_NAMES, type Assessment, type PointAssessment, type Stat } from './assess';
 import { DEFAULT_SETTINGS, modelLabel, THRESHOLD_INFO, type Settings, type Thresholds } from './settings';
-import { deleteTrip, exportBackup, getTrip, importBackup, listTrips, loadSettings, putTrip, saveSettings } from './store';
+import { deletePack, deleteTrails, deleteTrip, exportBackup, getPack, getTrails, getTrip, importBackup, listPacks, listTrips, loadSettings, putPack, putTrails, putTrip, saveSettings } from './store';
+import { downloadPack, packBytes, packTotals, PackError, removePackFiles, type Pack } from './offline';
+import { fetchTrails, TrailsError } from './trails';
+import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
+import { fmtBytes } from './tiles';
 import { fmtAge, fmtDay, fmtDayTime, fmtDuration, fmtTime, fromInputs, inputValues } from './tz';
 import { windDirName } from './meteo';
 import { drawProfile } from './profile';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import type { RouteMap } from './map';
 
-const VERSION = '0.1.0 (שלב 1)';
+const VERSION = '0.2.0 (שלב 2)';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -32,7 +36,8 @@ function credits() {
       ' (CC BY 4.0). מודלים: ECMWF IFS, NOAA GFS, DWD ICON. גבהים משלימים: Copernicus DEM GLO-90.'),
     h('p', {}, 'מפה: ', h('a', { href: 'https://openfreemap.org', target: '_blank', rel: 'noopener' }, 'OpenFreeMap'), ' © ',
       h('a', { href: 'https://www.openmaptiles.org/', target: '_blank', rel: 'noopener' }, 'OpenMapTiles'), ', נתונים מ-',
-      h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, 'OpenStreetMap'), '.'),
+      h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, 'OpenStreetMap'), ' (ODbL). תבליט וקווי גובה: ',
+      h('a', { href: 'https://mapterhorn.com/attribution', target: '_blank', rel: 'noopener' }, '© Mapterhorn'), '. סימון שבילים: OpenStreetMap דרך Overpass API.'),
     h('p', {}, 'התחזית היא הערכה ואינה תחליף לשיקול דעת, לאזהרות רשמיות ולבדיקה בשטח. לשימוש אישי, לא מסחרי.'),
     h('p', {}, `TrekWeather ${VERSION}`),
   );
@@ -46,10 +51,51 @@ function topBar(title: string, back: boolean) {
   );
 }
 
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true;
+
+function installGuide() {
+  if (isStandalone()) return null;
+  return h('details', { class: 'card' }, h('summary', {}, 'התקנה באייפון (מסך הבית)'),
+    h('ol', { class: 'steps' },
+      h('li', {}, 'פתח את הכתובת הזו ב-Safari.'),
+      h('li', {}, 'לחץ על כפתור השיתוף (ריבוע עם חץ למעלה) ובחר "הוסף למסך הבית".'),
+      h('li', {}, 'פתח את TrekWeather מהסמל שנוסף למסך הבית.'),
+      h('li', {}, 'טען את המסלולים ולחץ "הכן לאופליין" מתוך האפליקציה שבמסך הבית.')),
+    h('p', { class: 'muted small' }, 'ב-iOS האחסון של אפליקציה במסך הבית נפרד מזה של Safari. מסלולים ומפות שנשמרו בלשונית של Safari לא יופיעו באפליקציה המותקנת, ולהפך. אפשר להעביר מסלולים בעזרת ייצוא וייבוא גיבוי במסך ההגדרות.'));
+}
+
+async function appShellInfo(): Promise<{ ok: boolean; bytes: number; why: string }> {
+  if (!('serviceWorker' in navigator) || typeof caches === 'undefined') return { ok: false, bytes: 0, why: 'הדפדפן הזה אינו תומך בעבודה בלי רשת.' };
+  if (!import.meta.env.PROD) return { ok: false, bytes: 0, why: 'גרסת פיתוח: אין שמירה לאופליין.' };
+  try {
+    const reg = await Promise.race([navigator.serviceWorker.ready, new Promise<null>((r) => setTimeout(() => r(null), 8000))]);
+    const names = (await caches.keys()).filter((n) => n.startsWith('tw-app-')).sort().reverse();
+    if (!reg || !names.length) return { ok: false, bytes: 0, why: 'קובצי האפליקציה עוד לא נשמרו. רענן את הדף כשיש רשת ונסה שוב.' };
+    const c = await caches.open(names[0]);
+    let bytes = 0;
+    for (const req of await c.keys()) bytes += (await (await c.match(req))!.blob()).size;
+    return { ok: true, bytes, why: '' };
+  } catch {
+    return { ok: false, bytes: 0, why: 'בדיקת קובצי האפליקציה נכשלה.' };
+  }
+}
+
+async function removeTripData(tripId: string) {
+  const packs = await listPacks().catch(() => [] as Pack[]);
+  const pack = packs.find((p) => p.tripId === tripId);
+  if (pack) {
+    await removePackFiles(pack, packs);
+    await deletePack(tripId);
+  }
+  await deleteTrails(tripId).catch(() => {});
+}
+
 // ---------- מסך הבית ----------
 
 async function viewHome() {
   const trips = (await listTrips()).sort((a, b) => b.createdAt - a.createdAt);
+  const packs = await listPacks().catch(() => [] as Pack[]);
+  const packIds = new Set(packs.map((p) => p.tripId));
   const msg = h('div', {});
   const fileInput = h('input', { type: 'file', accept: '.gpx,application/gpx+xml,application/xml,text/xml', class: 'hidden' });
   fileInput.addEventListener('change', async () => {
@@ -80,8 +126,11 @@ async function viewHome() {
       return h('a', { class: 'card trip-link', href: `#/trip/${t.id}` },
         h('b', {}, t.name),
         h('div', { class: 'muted' }, num(`${km(d.totalM)} ק"מ`), d.hasEle ? [' · ', num(`↑${fmt(d.ascent)} מ׳`)] : null, ' · יציאה ', fmtDayTime(t.plan.departUtc, t.tz),
-          t.forecast ? ` · תחזית ${fmtAge(Date.now() - t.forecast.fetchedAt)}` : ' · אין תחזית'));
+          t.forecast ? ` · תחזית ${fmtAge(Date.now() - t.forecast.fetchedAt)}` : ' · אין תחזית',
+          packIds.has(t.id) ? ' · מפה שמורה לאופליין' : ''));
     }),
+    h('a', { class: 'btn block', href: '#/maps', style: 'margin:12px 0' }, `מפות שמורות לאופליין (${packs.length})`),
+    installGuide(),
     credits(),
   );
 }
@@ -162,9 +211,16 @@ async function viewTrip(id: string) {
   let map = null as RouteMap | null;
   let cursorM: number | null = null;
   let busy = false;
+  let pack = (await getPack(id).catch(() => undefined)) ?? null;
+  let trails = (await getTrails(id).catch(() => undefined)) ?? null;
+  let trailsError = '';
 
   const bannerBox = h('div', {});
   const msgBox = h('div', {});
+  const mapNote = h('div', {});
+  const togglesBox = h('div', { class: 'toggles' });
+  const offBox = h('div', { class: 'card' });
+  const gpsBox = h('div', { class: 'card' });
   const mapEl = h('div', { id: 'map', dir: 'ltr' });
   const statsBox = h('div', { class: 'card' });
   const canvas = h('canvas', { class: 'profile', role: 'img', 'aria-label': 'פרופיל גובה של המסלול' });
@@ -370,9 +426,10 @@ async function viewTrip(id: string) {
     recompute();
   }
 
-  async function refresh() {
-    if (busy) return;
+  async function refresh(): Promise<boolean> {
+    if (busy) return false;
     busy = true;
+    let ok = false;
     refreshBtn.disabled = true;
     refreshBtn.textContent = 'מעדכן…';
     progress.classList.remove('hidden');
@@ -396,6 +453,7 @@ async function viewTrip(id: string) {
       });
       trip.forecast = forecast;
       await putTrip(trip);
+      ok = true;
     } catch (e) {
       const text = e instanceof ForecastError ? e.message : 'עדכון התחזית נכשל: ' + (e as Error).message;
       error(trip.forecast ? `${text} מוצגת התחזית הקודמת, שנמשכה ${fmtAge(Date.now() - trip.forecast.fetchedAt)}.` : `${text} אין תחזית להציג.`);
@@ -406,6 +464,225 @@ async function viewTrip(id: string) {
       progress.classList.add('hidden');
       renderAll();
     }
+    return ok;
+  }
+
+  // ---------- שכבות המפה וסימון שבילים ----------
+
+  async function loadTrails(): Promise<boolean> {
+    trailsError = '';
+    try {
+      trails = await fetchTrails(trip.lat, trip.lon);
+      await putTrails(trip.id, trails);
+      map?.setTrails(trails);
+      return true;
+    } catch (e) {
+      trailsError = e instanceof TrailsError ? e.message : 'טעינת סימון השבילים נכשלה.';
+      return false;
+    }
+  }
+
+  function renderToggles() {
+    const box = (label: string, key: 'hillshade' | 'contours' | 'trails') => {
+      const input = h('input', { type: 'checkbox' });
+      input.checked = settings.layers[key];
+      input.addEventListener('change', async () => {
+        settings.layers = { ...settings.layers, [key]: input.checked };
+        await saveSettings(settings);
+        map?.setLayers(settings.layers);
+        if (key === 'trails' && input.checked && !trails) {
+          if (navigator.onLine === false) trailsError = 'אין רשת. סימון השבילים של המסלול הזה לא נשמר.';
+          else await loadTrails();
+        }
+        renderToggles();
+      });
+      return h('label', {}, input, label);
+    };
+    set(togglesBox, box('תבליט', 'hillshade'), box('קווי גובה', 'contours'), box('שבילים מסומנים', 'trails'),
+      settings.layers.trails && trails ? h('span', { class: 'muted small' },
+        `${trails.features.length} שבילים מ-OpenStreetMap, נכון ל-${fmtDayTime(trails.fetchedAt, trip.tz)}. לא מאומת.${trails.truncated ? ' הרשימה נחתכה בגלל גודלה.' : ''}`) : null,
+      settings.layers.trails && trailsError ? h('span', { class: 'small', style: 'color:var(--l3)' }, trailsError) : null);
+  }
+
+  // ---------- הכנה לאופליין ----------
+
+  let offBusy = false;
+  let offAbort: AbortController | null = null;
+  let offMsg = '';
+  let persisted: boolean | null = null;
+  let shell = { ok: false, bytes: 0, why: 'בבדיקה…' };
+  const offProgress = h('div', { class: 'progress hidden' }, h('div', {}));
+  const offStatus = h('p', { class: 'muted small' });
+
+  function renderOffline() {
+    const row = (state: 'ok' | 'part' | 'fail' | 'none', title: string, detail: string) =>
+      h('li', { class: state }, h('span', { class: 'mark', 'aria-hidden': 'true' }, state === 'ok' ? '✓' : state === 'part' ? '!' : state === 'fail' ? '✕' : '–'),
+        h('div', {}, h('b', {}, title), h('span', { class: 'muted small' }, detail)));
+    const t = pack ? packTotals(pack) : null;
+    const f = trip.forecast;
+    const incomplete = pack ? pack.remaining + pack.failed : 0;
+    const tripBytes = (trip.lat.length * 3 * 8) + (f ? JSON.stringify(f).length : 0);
+    const total = shell.bytes + tripBytes + (pack ? packBytes(pack) : 0) + (trails ? JSON.stringify(trails).length : 0);
+    set(offBox,
+      h('h2', {}, 'אופליין'),
+      h('p', { class: 'muted' }, 'שומר בטלפון את כל מה שצריך כדי לפתוח את המסלול בלי רשת. ההורדה נעשית רק בלחיצה שלך, וצריך להשאיר את המסך פתוח עד שהיא מסתיימת.'),
+      h('ul', { class: 'check' },
+        row(shell.ok ? 'ok' : 'fail', 'האפליקציה', shell.ok ? fmtBytes(shell.bytes) : shell.why),
+        row('ok', 'המסלול', `${fmt(trip.lat.length)} נקודות, נשמר בטלפון בלבד`),
+        f ? row(Date.now() - f.fetchedAt > 6 * 3600000 ? 'part' : 'ok', 'תחזית לכל ימי הטיול',
+              `${f.points.length} נקודות, נמשכה ${fmtAge(Date.now() - f.fetchedAt)} (${fmtDayTime(f.fetchedAt, trip.tz)})`)
+          : row('fail', 'תחזית', 'אין תחזית שמורה'),
+        !pack ? row('none', 'מפת האזור', 'לא נשמרה')
+          : row(incomplete ? 'part' : 'ok', 'מפת האזור', `${t!.vector.n + t!.style.n} קבצים, ${fmtBytes(t!.vector.bytes + t!.style.bytes)}, זום 6 עד 14`
+              + (pack.remaining ? `. נותרו ${pack.remaining} להורדה` : '') + (pack.failed ? `. ${pack.failed} נכשלו` : '')),
+        !pack ? row('none', 'תבליט וקווי גובה', 'לא נשמרו')
+          : row(t!.terrain.n ? 'ok' : 'fail', 'תבליט וקווי גובה', t!.terrain.n ? `${t!.terrain.n} אריחים, ${fmtBytes(t!.terrain.bytes)}` : 'לא ירדו'),
+        trails ? row('ok', 'סימון שבילים', `${trails.features.length} שבילים, נכון ל-${fmtDayTime(trails.fetchedAt, trip.tz)}`)
+          : row(trailsError ? 'fail' : 'none', 'סימון שבילים', trailsError || 'לא נשמר'),
+        row('none', 'אזהרות', 'עוד לא קיימות באפליקציה (שלב 3). לפני היציאה בדוק אזהרות באתר השירות המטאורולוגי.'),
+        persisted == null ? null : row(persisted ? 'ok' : 'part', 'אחסון קבוע',
+          persisted ? 'הדפדפן אישר שלא ימחק את הנתונים מעצמו' : 'הדפדפן לא אישר. הנתונים עלולים להימחק אם המקום בטלפון אוזל או אם האפליקציה לא נפתחת זמן רב. התקנה למסך הבית משפרת את הסיכוי לאישור.'),
+      ),
+      h('p', { class: 'small' }, `סך הכול בטלפון למסלול הזה: כ-${fmtBytes(total)}.`, pack ? ` המפה עודכנה ${fmtAge(Date.now() - pack.updatedAt)}.` : ''),
+      offMsg ? h('div', { class: incomplete || !pack ? 'note' : 'small' }, offMsg) : null,
+      h('div', { class: 'row' },
+        h('button', { class: 'primary grow', disabled: offBusy, onclick: () => prepareOffline() },
+          offBusy ? 'מוריד…' : pack && pack.remaining ? 'המשך הורדה' : pack ? 'עדכן אופליין' : 'הכן לאופליין'),
+        offBusy ? h('button', { onclick: () => offAbort?.abort() }, 'בטל') : null),
+      offProgress, offStatus,
+    );
+  }
+
+  async function prepareOffline() {
+    if (offBusy) return;
+    if (navigator.onLine === false) {
+      offMsg = 'אין רשת כרגע. ההכנה לאופליין דורשת חיבור.';
+      return renderOffline();
+    }
+    offBusy = true;
+    offMsg = '';
+    offAbort = new AbortController();
+    renderOffline();
+    offProgress.classList.remove('hidden');
+    const bar = offProgress.firstElementChild as HTMLElement;
+    bar.style.width = '2%';
+    const problems: string[] = [];
+    try {
+      try {
+        persisted = (await navigator.storage?.persist?.()) ?? false;
+      } catch {
+        persisted = false;
+      }
+      offStatus.textContent = 'מעדכן תחזית…';
+      if (!(await refresh())) problems.push('התחזית לא עודכנה');
+      offStatus.textContent = 'טוען סימון שבילים…';
+      if (!(await loadTrails())) problems.push('סימון השבילים לא נטען');
+      renderToggles();
+      offStatus.textContent = 'מוריד מפה…';
+      const result = await downloadPack(trip, {
+        previous: pack,
+        signal: offAbort.signal,
+        onProgress: (p) => {
+          bar.style.width = `${Math.max(2, Math.round((p.done / Math.max(1, p.total)) * 100))}%`;
+          offStatus.textContent = `מוריד מפה: ${p.done} מתוך ${p.total} קבצים, ${fmtBytes(p.bytes)}`;
+        },
+      });
+      pack = result;
+      await putPack(result);
+      const stopReason = (result as Pack & { stopReason?: string }).stopReason;
+      if (stopReason) problems.push(stopReason);
+      else if (offAbort.signal.aborted) problems.push('ההורדה בוטלה');
+      else if (result.remaining) problems.push(`נותרו ${result.remaining} קבצי מפה. מגבלת ההורדה של שרת המפות היא 3,000 אריחים ו-50MB להורדה אחת, לכן מסלול ארוך יורד בכמה חלקים. לחץ "המשך הורדה"`);
+      if (result.failed) problems.push(`${result.failed} קבצי מפה לא ירדו. לחץ שוב כדי להשלים`);
+      shell = await appShellInfo();
+      if (!shell.ok) problems.push('האפליקציה עצמה עוד לא שמורה לאופליין');
+    } catch (e) {
+      problems.push(e instanceof PackError ? e.message : 'הורדת המפה נכשלה: ' + (e as Error).message);
+    } finally {
+      offBusy = false;
+      offAbort = null;
+      offProgress.classList.add('hidden');
+      offStatus.textContent = '';
+      offMsg = problems.length ? 'ההכנה לא הושלמה: ' + problems.join('. ') + '.' : 'המסלול מוכן לאופליין. מומלץ לבדוק פעם אחת במצב טיסה לפני היציאה.';
+      renderOffline();
+    }
+  }
+
+  // ---------- מיקום GPS ----------
+
+  let watchId: number | null = null;
+  let fix: (RouteFix & { accuracyM: number; at: number; lat0: number; lon0: number }) | null = null;
+  let gpsError = '';
+  let follow = true;
+  let gpsTimer: ReturnType<typeof setInterval> | null = null;
+
+  function stopGps() {
+    if (watchId != null) navigator.geolocation.clearWatch(watchId);
+    if (gpsTimer) clearInterval(gpsTimer);
+    watchId = null;
+    gpsTimer = null;
+    fix = null;
+    map?.setPosition(null);
+  }
+  function startGps() {
+    gpsError = '';
+    if (!('geolocation' in navigator)) {
+      gpsError = 'הדפדפן הזה אינו תומך במיקום.';
+      return renderGps();
+    }
+    follow = true;
+    watchId = navigator.geolocation.watchPosition((pos) => {
+      const { latitude, longitude, accuracy } = pos.coords;
+      const near = nearestOnRoute(trip.lat, trip.lon, d.dist, latitude, longitude, fix?.alongM);
+      if (!near) return;
+      fix = { ...near, accuracyM: accuracy, at: pos.timestamp || Date.now(), lat0: latitude, lon0: longitude };
+      gpsError = '';
+      map?.setPosition({ lat: latitude, lon: longitude, accuracyM: accuracy, onRoute: near.offM > 15 ? { lat: near.lat, lon: near.lon } : null }, follow);
+      follow = false;
+      renderGps();
+    }, (err) => {
+      gpsError = err.code === 1 ? 'אין הרשאת מיקום. אשר לאתר גישה למיקום בהגדרות הטלפון ונסה שוב.'
+        : err.code === 3 ? 'לא התקבל מיקום בזמן. נסה במקום פתוח לשמיים.' : 'המיקום אינו זמין כרגע.';
+      renderGps();
+    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+    gpsTimer = setInterval(renderGps, 20000);
+    renderGps();
+  }
+  function renderGps() {
+    const on = watchId != null;
+    const cell = (value: string, label: string) => h('div', {}, h('b', { class: 'gps-big' }, num(value)), h('span', {}, label));
+    let body: (Node | null)[] = [];
+    if (on && fix) {
+      const now = Date.now();
+      const far = fix.offM > Math.max(75, 2 * fix.accuracyM);
+      const started = now >= trip.plan.departUtc;
+      const end = started ? updatedEnd(now, fix.alongM, d.arriveAt, d.timeline.endUtc) : d.timeline.endUtc;
+      const delayMin = Math.round((now - d.arriveAt(fix.alongM)) / 60000);
+      const ageS = Math.round((now - fix.at) / 1000);
+      body = [
+        h('div', { class: 'gps-grid' },
+          cell(fix.offM < 1000 ? `${Math.round(fix.offM)} מ׳` : `${(fix.offM / 1000).toFixed(1)} ק"מ`, far ? 'מרחק מהמסלול: מחוץ למסלול' : 'מרחק מהמסלול'),
+          cell(`${km(fix.alongM)} / ${km(d.totalM)} ק"מ`, 'מיקום לאורך המסלול'),
+          cell(fmtTime(end, trip.tz), started ? 'שעת סיום מעודכנת' : 'שעת סיום לפי התוכנית'),
+          cell(`±${Math.round(fix.accuracyM)} מ׳`, 'דיוק המיקום')),
+        started && Math.abs(delayMin) >= 5 ? h('p', {}, delayMin > 0 ? `מאחר בכ-${fmtDuration(delayMin * 60000)} לעומת התוכנית.` : `מקדים בכ-${fmtDuration(-delayMin * 60000)} לעומת התוכנית.`) : null,
+        far ? h('div', { class: 'note' }, 'אתה רחוק מהמסלול. שעת הסיום מחושבת מהנקודה הקרובה במסלול ואינה כוללת את הדרך אליה.') : null,
+        ageS > 60 ? h('div', { class: 'note' }, `המיקום לא התעדכן כבר ${fmtDuration(ageS * 1000)}.`) : null,
+        h('p', { class: 'muted small' }, num(`${fix.lat0.toFixed(5)}, ${fix.lon0.toFixed(5)}`), ` · נמדד ב-${fmtTime(fix.at, trip.tz)}. שעת הסיום מניחה את הקצב שבתוכנית מכאן והלאה.`),
+      ];
+    } else if (on) {
+      body = [h('p', {}, 'מחפש מיקום…')];
+    }
+    set(gpsBox,
+      h('h2', {}, 'המיקום שלי'),
+      gpsError ? h('div', { class: 'err', role: 'alert' }, gpsError) : null,
+      ...body,
+      h('div', { class: 'row' },
+        on ? h('button', { class: 'grow', onclick: () => { stopGps(); renderGps(); } }, 'הפסק מיקום')
+          : h('button', { class: 'primary grow', onclick: startGps }, 'הצג את המיקום שלי'),
+        on && fix ? h('button', { onclick: () => map?.setPosition({ lat: fix!.lat0, lon: fix!.lon0, accuracyM: fix!.accuracyM, onRoute: fix!.offM > 15 ? { lat: fix!.lat, lon: fix!.lon } : null }, true) }, 'מרכז במפה') : null),
+      h('p', { class: 'muted small', style: 'margin-top:8px' }, 'המיקום מתעדכן רק כשהאפליקציה פתוחה והמסך דלוק. אין מעקב ברקע או כשהמסך כבוי, והמיקום אינו נשלח לשום מקום. GPS פעיל מרוקן סוללה, לכן כדאי להפסיק אותו כשאין בו צורך.'),
+    );
   }
 
   // הודעת דילול זניח שנשמרה בטיולים שיובאו בגרסה מוקדמת אינה מוצגת
@@ -421,21 +698,37 @@ async function viewTrip(id: string) {
     topBar(trip.name, true),
     bannerBox, msgBox,
     shownWarnings.length ? h('div', { class: 'note' }, ...shownWarnings.map((w) => h('div', {}, w))) : null,
-    mapEl, legend,
+    mapNote, mapEl, legend, togglesBox,
+    gpsBox,
     statsBox,
     h('div', { class: 'card' }, h('h2', {}, 'פרופיל גובה'), canvas, readout),
     planBox,
     refreshBtn, progress,
     h('div', { style: 'height:12px' }),
+    offBox,
     forecastBox, sourceBox,
-    h('button', { class: 'danger block', onclick: async () => {
-      if (!confirm(`למחוק את "${trip.name}" מהטלפון?`)) return;
-      await deleteTrip(trip.id);
-      location.hash = '#/';
-    } }, 'מחק טיול'),
+    h('div', { class: 'row', style: 'margin-bottom:12px' },
+      h('button', { class: 'grow', onclick: async () => {
+        const name = prompt('שם הטיול:', trip.name)?.trim();
+        if (!name) return;
+        trip.name = name.slice(0, 80);
+        await putTrip(trip);
+        route();
+      } }, 'שנה שם'),
+      h('button', { class: 'danger grow', onclick: async () => {
+        if (!confirm(`למחוק את "${trip.name}" מהטלפון, כולל המפה השמורה שלו?`)) return;
+        await removeTripData(trip.id);
+        await deleteTrip(trip.id);
+        location.hash = '#/';
+      } }, 'מחק טיול')),
     credits(),
   );
   renderAll();
+  renderToggles();
+  renderOffline();
+  renderGps();
+  appShellInfo().then((info) => { shell = info; if (alive) renderOffline(); });
+  navigator.storage?.persisted?.().then((v) => { persisted = v; if (alive) renderOffline(); }).catch(() => {});
 
   const onResize = () => renderProfile();
   window.addEventListener('resize', onResize);
@@ -443,17 +736,67 @@ async function viewTrip(id: string) {
   cleanup = () => {
     alive = false;
     window.removeEventListener('resize', onResize);
+    offAbort?.abort();
+    stopGps();
     map?.destroy();
   };
   const mapFail = (text: string) => set(mapEl, h('div', { class: 'mapfail muted' }, text));
   try {
     const { createMap } = await import('./map');
     if (!alive) return;
-    map = createMap(mapEl, trip, d, mapFail);
-    map.setRisk(a?.points ?? null);
+    const created = await createMap(mapEl, trip, d, settings.layers, mapFail, (text) => set(mapNote, h('div', { class: 'note' }, text)));
+    if (!alive) return void created?.destroy();
+    map = created;
+    map?.setRisk(a?.points ?? null);
+    map?.setTrails(trails);
   } catch {
     mapFail('המפה לא נטענה במכשיר הזה. המסלול והתחזית מוצגים בלי מפה.');
   }
+}
+
+// ---------- מפות שמורות ----------
+
+async function viewMaps() {
+  const packs = (await listPacks().catch(() => [] as Pack[])).sort((a, b) => b.updatedAt - a.updatedAt);
+  const trips = new Map((await listTrips()).map((t) => [t.id, t]));
+  let usage = '';
+  try {
+    const est = await navigator.storage?.estimate?.();
+    const persisted = await navigator.storage?.persisted?.();
+    if (est?.usage != null) usage = `האפליקציה תופסת כ-${fmtBytes(est.usage)} בטלפון` + (est.quota ? ` מתוך ${fmtBytes(est.quota)} שהדפדפן מקצה לה` : '') + `. אחסון קבוע: ${persisted ? 'אושר' : 'לא אושר'}.`;
+  } catch {
+    /* אין נתוני אחסון בדפדפן הזה */
+  }
+  set(app,
+    topBar('מפות שמורות', true),
+    h('p', { class: 'muted' }, 'מפת אופליין נשמרת לכל מסלול בנפרד, מתוך מסך המסלול ("הכן לאופליין"). כאן אפשר לפתוח, לשנות שם ולמחוק.'),
+    packs.length === 0 ? h('p', {}, 'עדיין לא נשמרה מפה לאופליין.') : null,
+    ...packs.map((p) => {
+      const t = packTotals(p);
+      const trip = trips.get(p.tripId);
+      return h('div', { class: 'card' },
+        h('b', {}, p.name),
+        h('div', { class: 'muted' }, `${t.vector.n + t.style.n + t.terrain.n} קבצים · ${fmtBytes(packBytes(p))} · עודכנה ${fmtAge(Date.now() - p.updatedAt)}`,
+          p.remaining + p.failed ? ` · חסרים ${p.remaining + p.failed} קבצים` : ''),
+        trip ? null : h('div', { class: 'small', style: 'color:var(--l3)' }, 'המסלול של המפה הזו נמחק.'),
+        h('div', { class: 'row', style: 'margin-top:8px' },
+          trip ? h('a', { class: 'btn primary grow', href: `#/trip/${p.tripId}` }, 'פתח') : null,
+          h('button', { class: 'grow', onclick: async () => {
+            const name = prompt('שם המפה:', p.name)?.trim();
+            if (!name) return;
+            await putPack({ ...p, name: name.slice(0, 80) });
+            viewMaps();
+          } }, 'שנה שם'),
+          h('button', { class: 'danger grow', onclick: async () => {
+            if (!confirm(`למחוק את המפה השמורה "${p.name}"? המסלול והתחזית יישארו.`)) return;
+            await removePackFiles(p, packs);
+            await deletePack(p.tripId);
+            viewMaps();
+          } }, 'מחק')));
+    }),
+    usage ? h('p', { class: 'muted small' }, usage) : null,
+    credits(),
+  );
 }
 
 // ---------- הגדרות ----------
@@ -545,7 +888,7 @@ async function viewSettings() {
         h('button', { class: 'grow', onclick: async () => download(`trekweather-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await exportBackup(settings))) }, 'ייצוא גיבוי'),
         h('button', { class: 'grow', onclick: () => importInput.click() }, 'ייבוא גיבוי'), importInput)),
     h('div', { class: 'card' }, h('h2', {}, 'פרטיות'),
-      h('p', {}, 'אין שרת ואין חשבון. המסלולים נשמרים בטלפון בלבד. כדי לקבל תחזית נשלחות קואורדינטות של נקודות לאורך המסלול ל-Open-Meteo, והמפה מבקשת אריחים של אזור המסלול מ-OpenFreeMap. אין דרך לקבל תחזית או מפה בלי זה.')),
+      h('p', {}, 'אין שרת ואין חשבון. המסלולים נשמרים בטלפון בלבד. כדי לקבל תחזית נשלחות קואורדינטות של נקודות לאורך המסלול ל-Open-Meteo, והמפה מבקשת אריחים של אזור המסלול מ-OpenFreeMap ומ-Mapterhorn (תבליט). סימון השבילים מבקש מ-Overpass API את השבילים במלבן שסביב המסלול. לשרתי המפות נשלחת גם כתובת האפליקציה, כדי לזהות אותה כנדרש בתנאי השימוש שלהם. המיקום שלך מ-GPS נשאר בטלפון. אין דרך לקבל תחזית או מפה בלי הבקשות האלה.')),
     credits(),
   );
 }
@@ -561,10 +904,30 @@ async function route() {
     const m = hash.match(/^#\/trip\/([\w-]+)$/);
     if (m) await viewTrip(m[1]);
     else if (hash === '#/settings') await viewSettings();
+    else if (hash === '#/maps') await viewMaps();
     else await viewHome();
   } catch (e) {
     set(app, topBar('TrekWeather', true), h('div', { class: 'err', role: 'alert' }, 'אירעה תקלה בטעינת המסך: ' + (e as Error).message));
   }
+}
+
+const netBar = h('div', { class: 'netbar hidden', role: 'status' }, 'אין רשת. מוצגים נתונים שמורים.');
+document.body.prepend(netBar);
+const updateNet = () => netBar.classList.toggle('hidden', navigator.onLine !== false);
+window.addEventListener('online', updateNet);
+window.addEventListener('offline', updateNet);
+updateNet();
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  const hadController = !!navigator.serviceWorker.controller;
+  let shown = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || shown) return;
+    shown = true;
+    document.body.append(h('div', { class: 'updatebar', role: 'status' }, 'הותקנה גרסה חדשה של האפליקציה.',
+      h('button', { onclick: () => location.reload() }, 'טען מחדש')));
+  });
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
 (async () => {
