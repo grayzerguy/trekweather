@@ -32,6 +32,8 @@ export interface Settings {
   models: string[];
   /** שכבות המפה המוצגות */
   layers: { hillshade: boolean; contours: boolean; trails: boolean };
+  /** ניווט: סף ההתראה על ירידה מהמסלול (מ'), צליל, מסך דלוק, הפעלת מיקום בפתיחה, וסיבוב המפה לכיוון ההליכה */
+  nav: { offRouteM: number; sound: boolean; keepAwake: boolean; autoGps: boolean; headingUp: boolean };
   thresholds: Thresholds;
 }
 
@@ -44,6 +46,7 @@ export const DEFAULT_SETTINGS: Settings = {
   peakLevelsMinEle: 1500,
   models: ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless'],
   layers: { hillshade: true, contours: true, trails: true },
+  nav: { offRouteM: 50, sound: true, keepAwake: true, autoGps: false, headingUp: false },
   thresholds: {
     gust: [39, 50, 62],
     windChill: [-10, -28, -40],
@@ -127,6 +130,8 @@ export function mergeSettings(saved: Partial<Settings> | null | undefined): Sett
   Object.assign(s, saved);
   s.thresholds = { ...DEFAULT_SETTINGS.thresholds, ...(saved.thresholds ?? {}) };
   s.layers = { ...DEFAULT_SETTINGS.layers, ...(saved.layers ?? {}) };
+  s.nav = { ...DEFAULT_SETTINGS.nav, ...(saved.nav ?? {}) };
+  if (![30, 50, 100, 200].includes(s.nav.offRouteM)) s.nav.offRouteM = DEFAULT_SETTINGS.nav.offRouteM;
   if (!Array.isArray(s.models) || s.models.length === 0) s.models = DEFAULT_SETTINGS.models.slice();
   return s;
 }

@@ -114,3 +114,45 @@ footer { font-size: 0.85rem; color: var(--muted); margin-top: 20px; }
 .gps-grid span { display: block; font-size: 0.85rem; color: var(--muted); }
 ol.steps { padding-inline-start: 1.3em; margin: 6px 0; }
 ol.steps li { margin-bottom: 6px; }
+
+/* ---------- מסך ניווט ---------- */
+html.navmode, html.navmode body { overflow: hidden; height: 100%; }
+html.navmode footer { display: none; }
+.nav { position: fixed; inset: 0; z-index: 5; background: var(--bg); }
+.nav #map { position: absolute; inset: 0; height: auto; min-height: 0; border: 0; border-radius: 0; margin: 0; }
+.nav-top { position: absolute; top: calc(env(safe-area-inset-top) + 8px); inset-inline: 8px; display: flex; gap: 8px; align-items: center; pointer-events: none; z-index: 3; }
+.nav-top > * { pointer-events: auto; }
+.nav-top .btn.icon { background: var(--card); border-color: var(--line); color: var(--fg); min-width: 48px; padding: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.3); font-size: 1.3rem; }
+.nav-title { flex: 1; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.nav-alert, .nav-note { position: absolute; inset-inline: 8px; z-index: 3; border-radius: 12px; padding: 10px 12px; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.nav-alert { top: calc(env(safe-area-inset-top) + 66px); background: var(--l3); color: #fff; font-weight: 800; font-size: 1.2rem; border: 3px solid #fff; }
+.nav-alert .sub { font-weight: 500; font-size: 0.9rem; }
+.nav-note { top: calc(env(safe-area-inset-top) + 66px); background: var(--l1bg); border: 2px solid var(--l1); font-size: 0.95rem; }
+.nav-alert:not(.hidden) + .nav-note { top: calc(env(safe-area-inset-top) + 150px); }
+.nav-fabs { position: absolute; inset-inline-end: 8px; bottom: calc(env(safe-area-inset-bottom) + 118px); display: flex; flex-direction: column; gap: 10px; z-index: 3; }
+.fab { width: 54px; height: 54px; min-height: 54px; border-radius: 50%; padding: 0; font-size: 1.5rem; background: var(--card); color: var(--fg); border: 2px solid var(--line); box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+.fab.on { background: #0a84ff; color: #fff; border-color: #fff; }
+.fab.off { color: var(--muted); }
+.fab.rec { color: var(--l3); }
+.fab.rec.on { background: var(--l3); color: #fff; border-color: #fff; }
+.nav-sheet { position: absolute; inset-inline: 0; bottom: 0; z-index: 4; background: var(--card); border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; box-shadow: 0 -2px 10px rgba(0,0,0,.3); padding: 0 12px calc(env(safe-area-inset-bottom) + 10px); max-height: 78%; display: flex; flex-direction: column; }
+.nav-handle { border: 0; background: none; min-height: 26px; width: 100%; padding: 8px 0 6px; }
+.nav-handle span { display: block; width: 48px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto; }
+.nav-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; text-align: center; }
+.nav-summary b { display: block; font-size: 1.45rem; font-weight: 800; line-height: 1.2; }
+.nav-summary span, .nav-grid span { display: block; font-size: 0.8rem; color: var(--muted); }
+.nav-summary .bad b, .bad { color: var(--l3); }
+.nav-hint { grid-column: 1 / -1; padding: 8px 0; font-weight: 600; }
+.nav-details { overflow-y: auto; margin-top: 10px; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+.nav-details canvas.profile { width: 100%; height: 130px; display: block; margin-bottom: 8px; }
+.nav-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; text-align: center; }
+.nav-grid b { font-size: 1.1rem; }
+.nav-grid .wide { grid-column: 1 / -1; }
+.nav-wx { border: 2px solid; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+.nav-wx .sub { font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
+.nav-rec { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+.nav-rec b { color: var(--l3); }
+.nav-details select { font: inherit; min-height: 40px; }
+.nav .maplibregl-ctrl-bottom-left, .nav .maplibregl-ctrl-bottom-right { bottom: calc(env(safe-area-inset-bottom) + 100px); }
+.me-arrow { width: 0; height: 0; pointer-events: none; }
+.me-arrow::after { content: ''; position: absolute; left: -11px; top: -34px; border-left: 11px solid transparent; border-right: 11px solid transparent; border-bottom: 22px solid #0a84ff; filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 1px #fff); }

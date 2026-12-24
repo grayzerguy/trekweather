@@ -3,9 +3,10 @@ import { mergeSettings, type Settings } from './settings';
 import type { Pack } from './offline';
 import type { Trails } from './trails';
 import type { ChunkStore, RegionState } from './region';
+import type { Track } from './nav';
 
 const DB = 'trekweather';
-const VERSION = 3;
+const VERSION = 4;
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -19,6 +20,8 @@ function open(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('trails')) db.createObjectStore('trails');
       // גרסה 3: חלקי קובצי המפה האזורית
       if (!db.objectStoreNames.contains('mapchunks')) db.createObjectStore('mapchunks');
+      // גרסה 4: מסלולים שהוקלטו בניווט
+      if (!db.objectStoreNames.contains('tracks')) db.createObjectStore('tracks', { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -54,6 +57,10 @@ export const getTrails = (tripId: string) => tx<Trails | undefined>('trails', 'r
 export const putTrails = (tripId: string, trails: Trails) => tx('trails', 'readwrite', (s) => s.put(trails, tripId));
 export const deleteTrails = (tripId: string) => tx('trails', 'readwrite', (s) => s.delete(tripId));
 
+export const listTracks = () => tx<Track[]>('tracks', 'readonly', (s) => s.getAll());
+export const putTrack = (track: Track) => tx('tracks', 'readwrite', (s) => s.put(track));
+export const deleteTrack = (id: string) => tx('tracks', 'readwrite', (s) => s.delete(id));
+
 export const getRegion = (region: string) => tx<RegionState | undefined>('kv', 'readonly', (s) => s.get('region:' + region));
 export const putRegion = (state: RegionState) => tx('kv', 'readwrite', (s) => s.put(state, 'region:' + state.region));
 export const deleteRegion = (region: string) => tx('kv', 'readwrite', (s) => s.delete('region:' + region));
@@ -80,10 +87,11 @@ export interface Backup {
   exportedAt: number;
   settings: Settings;
   trips: Trip[];
+  tracks?: Track[];
 }
 
 export async function exportBackup(settings: Settings): Promise<Backup> {
-  return { app: 'trekweather', version: 1, exportedAt: Date.now(), settings, trips: await listTrips() };
+  return { app: 'trekweather', version: 1, exportedAt: Date.now(), settings, trips: await listTrips(), tracks: await listTracks().catch(() => []) };
 }
 
 /** מייבא גיבוי. טיולים עם אותו מזהה נדרסים. מחזיר את מספר הטיולים שיובאו. */
@@ -100,6 +108,10 @@ export async function importBackup(text: string): Promise<{ trips: number; setti
     if (typeof t?.id !== 'string' || !Array.isArray(t.lat) || !Array.isArray(t.lon) || t.lat.length !== t.lon.length) continue;
     await putTrip(t as Trip);
     n++;
+  }
+  for (const t of Array.isArray(data.tracks) ? data.tracks : []) {
+    if (typeof t?.id !== 'string' || !Array.isArray(t.lat) || !Array.isArray(t.lon) || !Array.isArray(t.t) || t.lat.length !== t.lon.length || t.lat.length !== t.t.length) continue;
+    await putTrack({ ...t, endedAt: t.endedAt ?? t.t[t.t.length - 1] ?? Date.now() } as Track);
   }
   return { trips: n, settings: data.settings ? mergeSettings(data.settings) : null };
 }

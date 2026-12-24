@@ -78,6 +78,16 @@ export interface RouteMap {
   setLayers(layers: Layers): void;
   setTrails(trails: Trails | null): void;
   setPosition(pos: Position | null, follow?: boolean): void;
+  /** חץ כיוון על נקודת המיקום, במעלות מהצפון. null מסתיר אותו. */
+  setHeading(deg: number | null): void;
+  /** סיבוב המפה: 0 = צפון למעלה */
+  setBearing(deg: number): void;
+  /** המסלול שהוקלט בהליכה */
+  setTrack(lat: number[], lon: number[]): void;
+  /** נקרא כשהמשתמש מזיז את המפה בעצמו */
+  onUserMove(cb: () => void): void;
+  fitRoute(): void;
+  resize(): void;
   destroy(): void;
 }
 
@@ -191,7 +201,16 @@ function circle(lat: number, lon: number, radiusM: number): [number, number][] {
   return pts;
 }
 
-export async function createMap(container: HTMLElement, trip: Trip, d: Derived, initial: Layers, onFail: (msg: string) => void, onNote: (msg: string) => void): Promise<RouteMap | null> {
+export interface MapOptions {
+  /** מסך ניווט: מסך מלא, תנועה באצבע אחת, סיבוב מותר, בלי כפתורי זום */
+  nav?: boolean;
+  /** מרכז וזום התחלתיים כשאין מסלול */
+  center?: [number, number];
+  zoom?: number;
+}
+
+/** trip ו-d יכולים להיות null: מפה חופשית בלי מסלול */
+export async function createMap(container: HTMLElement, trip: Trip | null, d: Derived | null, initial: Layers, onFail: (msg: string) => void, onNote: (msg: string) => void, opts: MapOptions = {}): Promise<RouteMap | null> {
   setupProtocols();
   await openRegion();
   let built: { style: any; fromCache: boolean };
@@ -199,26 +218,29 @@ export async function createMap(container: HTMLElement, trip: Trip, d: Derived, 
     built = await buildStyle();
   } catch {
     onFail(navigator.onLine === false
-      ? 'אין רשת, והמפה של המסלול הזה לא נשמרה לאופליין. המסלול והתחזית מוצגים בלי מפת רקע.'
+      ? (trip ? 'אין רשת, והמפה של המסלול הזה לא נשמרה לאופליין. המסלול והתחזית מוצגים בלי מפת רקע.' : 'אין רשת, ועדיין לא נשמרה מפה בטלפון. הורד את מפת ישראל ב"מפות שמורות" כשיש רשת.')
       : 'המפה לא נטענה (אין חיבור לשרת המפות). המסלול והתחזית מוצגים בלי מפת רקע.');
     return null;
   }
   if (built.fromCache) onNote(hasLocalBase() ? 'אין רשת. המפה מוצגת ממפת ישראל שבטלפון.' : 'המפה מוצגת מהעותק שנשמר לאופליין. מחוץ לאזור המסלול היא ריקה.');
 
   let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
-  for (let i = 0; i < trip.lat.length; i++) {
+  for (let i = 0; trip && i < trip.lat.length; i++) {
     west = Math.min(west, trip.lon[i]); east = Math.max(east, trip.lon[i]);
     south = Math.min(south, trip.lat[i]); north = Math.max(north, trip.lat[i]);
   }
+  const hasRoute = !!trip && !!d && trip.lat.length > 1;
+  const fitPadding = opts.nav ? { top: 90, bottom: 150, left: 50, right: 70 } : 40;
   const map = new maplibregl.Map({
     container,
     style: built.style,
-    bounds: [west, south, east, north],
-    fitBoundsOptions: { padding: 40, maxZoom: 15 },
+    ...(hasRoute ? { bounds: [west, south, east, north] as [number, number, number, number], fitBoundsOptions: { padding: fitPadding, maxZoom: 15 } }
+      : { center: opts.center ?? [35.0, 31.4] as [number, number], zoom: opts.zoom ?? 7.2 }),
     attributionControl: { compact: true },
     dragRotate: false,
     pitchWithRotate: false,
-    cooperativeGestures: true,
+    touchPitch: false,
+    cooperativeGestures: !opts.nav,
     minZoom: MAP_MINZOOM,
     maxZoom: 18,
     locale: {
@@ -228,8 +250,8 @@ export async function createMap(container: HTMLElement, trip: Trip, d: Derived, 
     },
   });
   map.touchZoomRotate.disableRotation();
-  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
-  map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
+  if (!opts.nav) map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
+  map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), opts.nav ? 'bottom-right' : 'bottom-left');
 
   let loaded = false;
   let failed = false;
@@ -238,10 +260,16 @@ export async function createMap(container: HTMLElement, trip: Trip, d: Derived, 
   let trails: Trails | null = null;
   let position: Position | null = null;
   const cursor = new maplibregl.Marker({ color: '#111418', scale: 0.7 });
+  const arrowEl = document.createElement('div');
+  arrowEl.className = 'me-arrow';
+  const arrow = new maplibregl.Marker({ element: arrowEl, rotationAlignment: 'map', pitchAlignment: 'map' });
+  let heading: number | null = null;
+  let track: [number, number][] = [];
+  let userMove: (() => void) | null = null;
   const empty = { type: 'FeatureCollection' as const, features: [] };
 
   const segFeatures = (points: PointAssessment[] | null) =>
-    riskSegments(d, points).map((s) => {
+    !trip || !d ? [] : riskSegments(d, points).map((s) => {
       const i0 = indexAtDistance(d.dist, s.fromM);
       const i1 = Math.max(i0 + 1, indexAtDistance(d.dist, s.toM));
       const coords: [number, number][] = [];
@@ -249,12 +277,12 @@ export async function createMap(container: HTMLElement, trip: Trip, d: Derived, 
       return { type: 'Feature' as const, properties: { level: s.level }, geometry: { type: 'LineString' as const, coordinates: coords } };
     });
   const ptFeatures = (points: PointAssessment[] | null) =>
-    (points ?? []).map((p) => {
-      const i = indexAtDistance(d.dist, p.distM);
+    (!trip || !d ? [] : points ?? []).map((p) => {
+      const i = indexAtDistance(d!.dist, p.distM);
       return {
         type: 'Feature' as const,
         properties: { level: p.missing ? -1 : p.level, peak: p.isPeak ? 1 : 0 },
-        geometry: { type: 'Point' as const, coordinates: [trip.lon[i], trip.lat[i]] },
+        geometry: { type: 'Point' as const, coordinates: [trip!.lon[i], trip!.lat[i]] },
       };
     });
   const color: any = ['match', ['get', 'level'], 0, LEVEL_COLORS[0], 1, LEVEL_COLORS[1], 2, LEVEL_COLORS[2], 3, LEVEL_COLORS[3], MISSING_COLOR];
@@ -280,10 +308,19 @@ export async function createMap(container: HTMLElement, trip: Trip, d: Derived, 
       f.push({ type: 'Feature', properties: { kind: 'me' }, geometry: { type: 'Point', coordinates: [position.lon, position.lat] } });
     }
     src('me')?.setData({ type: 'FeatureCollection', features: f });
+    if (position && heading != null) arrow.setLngLat([position.lon, position.lat]).setRotation(heading).addTo(map);
+    else arrow.remove();
   };
+  const applyTrack = () => src('rec')?.setData(track.length > 1 ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: track } } as any : empty);
 
   map.on('load', () => {
     loaded = true;
+    // במסך הניווט הקרדיט מתחיל מכווץ (נפתח בלחיצה על ⓘ), כדי לא להסתיר את המפה והכפתורים
+    if (opts.nav) {
+      const attrib = container.querySelector('.maplibregl-ctrl-attrib');
+      attrib?.classList.remove('maplibregl-compact-show');
+      attrib?.removeAttribute('open');
+    }
     const firstSymbol = map.getStyle().layers?.find((l) => l.type === 'symbol' && l.id !== 'tw-contour-label')?.id;
     map.addSource('trails', { type: 'geojson', data: empty });
     map.addLayer({ id: 'trails-case', type: 'line', source: 'trails', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 4.5, 'line-opacity': 0.8 } }, firstSymbol);
@@ -296,12 +333,15 @@ export async function createMap(container: HTMLElement, trip: Trip, d: Derived, 
     map.addSource('route', { type: 'geojson', data: empty });
     map.addSource('samples', { type: 'geojson', data: empty });
     map.addSource('me', { type: 'geojson', data: empty });
+    map.addSource('rec', { type: 'geojson', data: empty });
     map.addLayer({ id: 'route-case', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 9 } });
     map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': 5 } });
     map.addLayer({
       id: 'samples', type: 'circle', source: 'samples',
       paint: { 'circle-radius': ['case', ['==', ['get', 'peak'], 1], 8, 5], 'circle-color': color, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 },
     });
+    map.addLayer({ id: 'rec-case', type: 'line', source: 'rec', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 6, 'line-opacity': 0.9 } });
+    map.addLayer({ id: 'rec-line', type: 'line', source: 'rec', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#d100b8', 'line-width': 3.5 } });
     map.addLayer({ id: 'me-acc', type: 'fill', source: 'me', filter: ['==', ['get', 'kind'], 'acc'], paint: { 'fill-color': '#0a84ff', 'fill-opacity': 0.15 } });
     map.addLayer({ id: 'me-link', type: 'line', source: 'me', filter: ['==', ['get', 'kind'], 'link'], paint: { 'line-color': '#0a84ff', 'line-width': 2, 'line-dasharray': [1, 1.5] } });
     map.addLayer({ id: 'me-dot', type: 'circle', source: 'me', filter: ['==', ['get', 'kind'], 'me'], paint: { 'circle-radius': 8, 'circle-color': '#0a84ff', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } });
@@ -309,10 +349,15 @@ export async function createMap(container: HTMLElement, trip: Trip, d: Derived, 
     applyTrails();
     applyLayers();
     applyPosition();
-    const last = trip.lat.length - 1;
-    new maplibregl.Marker({ color: '#1b7f3b', scale: 0.8 }).setLngLat([trip.lon[0], trip.lat[0]]).addTo(map);
-    new maplibregl.Marker({ color: '#111418', scale: 0.8 }).setLngLat([trip.lon[last], trip.lat[last]]).addTo(map);
+    applyTrack();
+    if (hasRoute) {
+      const last = trip!.lat.length - 1;
+      new maplibregl.Marker({ color: '#1b7f3b', scale: 0.8 }).setLngLat([trip!.lon[0], trip!.lat[0]]).addTo(map);
+      new maplibregl.Marker({ color: '#111418', scale: 0.8 }).setLngLat([trip!.lon[last], trip!.lat[last]]).addTo(map);
+    }
   });
+  // תזוזה שמקורה במגע (ולא בקוד) מפסיקה את המעקב אחרי המיקום
+  map.on('movestart', (e: any) => { if (e.originalEvent) userMove?.(); });
   map.on('error', (e: unknown) => {
     if (!loaded && !failed && navigator.onLine !== false) {
       failed = true;
@@ -327,7 +372,7 @@ export async function createMap(container: HTMLElement, trip: Trip, d: Derived, 
       if (loaded) applyRisk(points);
     },
     setCursor(distM) {
-      if (distM == null) return void cursor.remove();
+      if (distM == null || !trip || !d) return void cursor.remove();
       const i = indexAtDistance(d.dist, distM);
       cursor.setLngLat([trip.lon[i], trip.lat[i]]).addTo(map);
     },
@@ -342,7 +387,28 @@ export async function createMap(container: HTMLElement, trip: Trip, d: Derived, 
     setPosition(pos, follow) {
       position = pos;
       if (loaded) applyPosition();
-      if (pos && follow) map.easeTo({ center: [pos.lon, pos.lat], zoom: Math.max(map.getZoom(), 14), duration: 500 });
+      if (pos && follow) map.easeTo({ center: [pos.lon, pos.lat], zoom: Math.max(map.getZoom(), opts.nav ? 15 : 14), duration: 500 });
+    },
+    setHeading(deg) {
+      heading = deg;
+      if (position && deg != null) arrow.setLngLat([position.lon, position.lat]).setRotation(deg).addTo(map);
+      else arrow.remove();
+    },
+    setBearing(deg) {
+      if (Math.abs(((map.getBearing() - deg + 540) % 360) - 180) > 4) map.easeTo({ bearing: deg, duration: 400 });
+    },
+    setTrack(lat, lon) {
+      track = lat.map((v, i) => [lon[i], v] as [number, number]);
+      if (loaded) applyTrack();
+    },
+    onUserMove(cb) {
+      userMove = cb;
+    },
+    fitRoute() {
+      if (hasRoute) map.fitBounds([west, south, east, north], { padding: fitPadding, maxZoom: 15, bearing: 0, duration: 500 });
+    },
+    resize() {
+      map.resize();
     },
     destroy() {
       map.remove();

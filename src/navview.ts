@@ -1,0 +1,456 @@
+/** מסך הניווט: מפה במסך מלא, מיקום וכיוון, התראת ירידה מהמסלול, הקלטה, ולוח תחתון עם התקדמות ומזג אוויר */
+import { assess, type Assessment } from './assess';
+import { download, fmt, h, km, num, set } from './dom';
+import { parseGpx } from './gpx';
+import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
+import { createMap, type RouteMap } from './map';
+import { addFix, compassName, OffRouteMonitor, OFF_ROUTE_DEFAULTS, recentSpeedKmh, remaining, smoothAngle, trackStats, trackToGpx, type GpsFix, type Track } from './nav';
+import { drawProfile } from './profile';
+import { derive, tripFromGpx, type Derived } from './route';
+import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
+import type { Settings } from './settings';
+import { getTrip, listTracks, putTrack, putTrip } from './store';
+import { fmtAge, fmtDayTime, fmtDuration, fmtTime } from './tz';
+import type { Trip } from './types';
+
+export interface NavContext {
+  app: HTMLElement;
+  settings: Settings;
+  saveSettings: (s: Settings) => Promise<unknown>;
+  tripId: string | null;
+}
+
+const LAST_POS = 'tw-lastpos';
+const dist = (m: number) => (m < 1000 ? `${Math.round(m)} מ׳` : `${(m / 1000).toFixed(m < 10000 ? 2 : 1)} ק"מ`);
+
+/** הופך הקלטה למסלול רגיל באפליקציה ומחזיר את מזהה הטיול */
+export async function trackToTrip(track: Track, settings: Settings): Promise<string> {
+  const trip = tripFromGpx(parseGpx(trackToGpx(track), track.name), settings);
+  await putTrip(trip);
+  return trip.id;
+}
+export const exportTrack = (track: Track) => download(`${track.name.replace(/[^\w\u0590-\u05ff -]+/g, '_') || 'track'}.gpx`, trackToGpx(track), 'application/gpx+xml');
+
+export async function viewNav(ctx: NavContext): Promise<() => void> {
+  const { app, settings } = ctx;
+  const trip: Trip | null = ctx.tripId ? (await getTrip(ctx.tripId)) ?? null : null;
+  if (ctx.tripId && !trip) {
+    set(app, h('div', { class: 'err' }, 'הטיול לא נמצא בטלפון הזה.'), h('a', { class: 'btn', href: '#/trips' }, 'לרשימת המסלולים'));
+    return () => {};
+  }
+  const d: Derived | null = trip ? derive(trip, settings) : null;
+  const a: Assessment | null = trip?.forecast && d ? assess(trip.forecast, d.arriveAt, settings.thresholds, trip.tz) : null;
+  const tz = trip?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const save = () => void ctx.saveSettings(settings).catch(() => {});
+
+  let map: RouteMap | null = null;
+  let disposed = false;
+  let watchId: number | null = null;
+  let fix: GpsFix | null = null;
+  let near: RouteFix | null = null;
+  let gpsError = '';
+  let follow = true;
+  let expanded = false;
+  let compass: number | null = null;
+  let compassAt = 0;
+  let compassOn = false;
+  let course: number | null = null;
+  let arrived = false;
+  let notice = '';
+  let wake: any = null;
+  let wakeState: 'on' | 'off' | 'unsupported' = 'wakeLock' in navigator ? 'off' : 'unsupported';
+  let audio: AudioContext | null = null;
+  let savedTrack: Track | null = null;
+  const fixes: GpsFix[] = [];
+  const monitor = new OffRouteMonitor({ ...OFF_ROUTE_DEFAULTS, thresholdM: settings.nav.offRouteM });
+
+  // הקלטה שלא נסגרה (האפליקציה נסגרה באמצע): ממשיכים אותה אם היא מהשעות האחרונות, אחרת סוגרים
+  let rec: Track | null = null;
+  for (const t of await listTracks().catch(() => [] as Track[])) {
+    if (t.endedAt != null) continue;
+    const last = t.t[t.t.length - 1] ?? t.startedAt;
+    if (!rec && Date.now() - last < 6 * 3600000 && t.tripId === (trip?.id ?? null)) rec = t;
+    else await putTrack({ ...t, endedAt: last }).catch(() => {});
+  }
+  let recDirty = 0;
+  let recSavedAt = Date.now();
+
+  // ---------- מבנה המסך ----------
+  const mapEl = h('div', { id: 'map', dir: 'ltr' });
+  const alertBox = h('div', { class: 'nav-alert hidden', role: 'alert' });
+  const noteBox = h('div', { class: 'nav-note hidden', role: 'status' });
+  const summary = h('div', { class: 'nav-summary' });
+  const details = h('div', { class: 'nav-details hidden' });
+  const canvas = h('canvas', { class: 'profile', role: 'img', 'aria-label': 'פרופיל גובה עם המיקום הנוכחי' });
+  const handle = h('button', { class: 'nav-handle', 'aria-label': 'הרחב או כווץ את לוח הנתונים', 'aria-expanded': 'false', onclick: () => toggleSheet() }, h('span', {}));
+  const followBtn = h('button', { class: 'fab', 'aria-label': 'המיקום שלי', onclick: () => onFollow() }, '◎');
+  const compassBtn = h('button', { class: 'fab', 'aria-label': 'כיוון המפה', onclick: () => onCompass() }, 'N');
+  const recBtn = h('button', { class: 'fab rec', 'aria-label': 'הקלטת מסלול', onclick: () => onRecord() }, '●');
+  const fitBtn = trip ? h('button', { class: 'fab', 'aria-label': 'הצג את כל המסלול', onclick: () => { follow = false; settings.nav.headingUp = false; map?.setBearing(0); map?.fitRoute(); renderFabs(); } }, '⤢') : null;
+  const root = h('div', { class: 'nav' },
+    mapEl,
+    h('div', { class: 'nav-top' },
+      h('a', { class: 'btn icon', href: trip ? `#/trip/${trip.id}` : '#/trips', 'aria-label': trip ? 'חזרה לפרטי הטיול' : 'מסלולים ותפריט' }, trip ? '→' : '☰'),
+      h('div', { class: 'nav-title' }, trip ? trip.name : 'TrekWeather'),
+      trip ? null : h('a', { class: 'btn icon', href: '#/settings', 'aria-label': 'הגדרות' }, '⚙')),
+    alertBox, noteBox,
+    h('div', { class: 'nav-fabs' }, followBtn, compassBtn, fitBtn, recBtn),
+    h('div', { class: 'nav-sheet' }, handle, summary, details),
+  );
+  document.documentElement.classList.add('navmode');
+  set(app, root);
+
+  // ---------- צליל ורטט ----------
+  const unlockAudio = () => {
+    if (audio || !settings.nav.sound) return;
+    try {
+      const AC = (window as any).AudioContext ?? (window as any).webkitAudioContext;
+      if (AC) audio = new AC();
+    } catch { /* אין צליל בדפדפן הזה */ }
+  };
+  root.addEventListener('pointerdown', unlockAudio, { passive: true });
+  function beep(times: number, hz: number) {
+    try { navigator.vibrate?.(times > 1 ? [300, 150, 300, 150, 300] : 200); } catch { /* אין רטט */ }
+    if (!audio || !settings.nav.sound) return;
+    if (audio.state === 'suspended') void audio.resume().catch(() => {});
+    for (let i = 0; i < times; i++) {
+      const o = audio.createOscillator(), g = audio.createGain();
+      const t0 = audio.currentTime + i * 0.35;
+      o.frequency.value = hz;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.5, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.25);
+      o.connect(g).connect(audio.destination);
+      o.start(t0);
+      o.stop(t0 + 0.3);
+    }
+  }
+
+  // ---------- מסך דלוק ----------
+  async function acquireWake() {
+    if (wakeState === 'unsupported' || !settings.nav.keepAwake || document.visibilityState !== 'visible' || watchId == null) return;
+    try {
+      wake = await (navigator as any).wakeLock.request('screen');
+      wakeState = 'on';
+      wake.addEventListener?.('release', () => { wakeState = 'off'; renderDetails(); });
+    } catch {
+      wakeState = 'off';
+    }
+    renderDetails();
+  }
+  const releaseWake = () => { try { wake?.release?.(); } catch { /* כבר שוחרר */ } wake = null; };
+  const onVisible = () => { if (document.visibilityState === 'visible') { void acquireWake(); render(); } };
+  document.addEventListener('visibilitychange', onVisible);
+
+  // ---------- מצפן ----------
+  const onOrient = (e: any) => {
+    let hdg: number | null = null;
+    if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) hdg = e.webkitCompassHeading;
+    else if (e.absolute === true && typeof e.alpha === 'number') hdg = 360 - e.alpha;
+    if (hdg == null) return;
+    hdg = (hdg + (screen.orientation?.angle ?? 0) + 360) % 360;
+    compass = smoothAngle(compass, hdg, 0.25);
+    const now = Date.now();
+    if (now - compassAt > 150) { compassAt = now; applyHeading(); }
+  };
+  async function enableCompass(): Promise<boolean> {
+    if (compassOn) return true;
+    const DOE = (window as any).DeviceOrientationEvent;
+    if (!DOE) return false;
+    try {
+      if (typeof DOE.requestPermission === 'function' && (await DOE.requestPermission()) !== 'granted') return false;
+    } catch {
+      return false;
+    }
+    window.addEventListener('deviceorientationabsolute', onOrient as EventListener);
+    window.addEventListener('deviceorientation', onOrient as EventListener);
+    compassOn = true;
+    return true;
+  }
+  /** כיוון: מצפן אם התקבלה ממנו קריאה בשניות האחרונות, אחרת כיוון התנועה מה-GPS */
+  const heading = () => (compass != null && Date.now() - compassAt < 3000 ? compass : course);
+  function applyHeading() {
+    const hd = heading();
+    map?.setHeading(hd);
+    if (settings.nav.headingUp && follow && hd != null) map?.setBearing(hd);
+  }
+
+  // ---------- GPS ----------
+  function stopGps() {
+    if (watchId != null) navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+    releaseWake();
+  }
+  function startGps() {
+    gpsError = '';
+    if (!('geolocation' in navigator)) {
+      gpsError = 'הדפדפן הזה אינו תומך במיקום.';
+      return render();
+    }
+    if (watchId != null) return;
+    watchId = navigator.geolocation.watchPosition(onPosition, (err) => {
+      gpsError = err.code === 1 ? 'אין הרשאת מיקום. אשר לאפליקציה גישה למיקום בהגדרות הטלפון ולחץ שוב על ◎.'
+        : err.code === 3 ? 'לא התקבל מיקום בזמן. נסה במקום פתוח לשמיים.' : 'המיקום אינו זמין כרגע.';
+      if (err.code === 1) stopGps();
+      render();
+    }, { enableHighAccuracy: true, maximumAge: 3000, timeout: 30000 });
+    if (!settings.nav.autoGps) { settings.nav.autoGps = true; save(); }
+    void acquireWake();
+    render();
+  }
+  function onPosition(pos: GeolocationPosition) {
+    if (disposed) return;
+    const c = pos.coords;
+    fix = { lat: c.latitude, lon: c.longitude, accuracyM: c.accuracy, ele: c.altitude != null && Number.isFinite(c.altitude) ? c.altitude : null, at: pos.timestamp || Date.now() };
+    gpsError = '';
+    fixes.push(fix);
+    if (fixes.length > 40) fixes.shift();
+    if (c.heading != null && Number.isFinite(c.heading) && (c.speed ?? 0) > 0.7) course = smoothAngle(course, c.heading, 0.5);
+    try { localStorage.setItem(LAST_POS, `${fix.lat.toFixed(4)},${fix.lon.toFixed(4)}`); } catch { /* אחסון חסום */ }
+
+    if (trip && d) {
+      near = nearestOnRoute(trip.lat, trip.lon, d.dist, fix.lat, fix.lon, near?.alongM);
+      if (near) {
+        const ev = monitor.update(near.offM, fix.accuracyM, fix.at);
+        if (ev === 'left' || ev === 'still-off') beep(3, 880);
+        else if (ev === 'returned') beep(1, 520);
+        if (!arrived && d.totalM - near.alongM < 30 && near.offM < 50 && fix.accuracyM <= 60) {
+          arrived = true;
+          notice = 'הגעת לסוף המסלול.';
+          beep(1, 660);
+        }
+      }
+    }
+    if (rec && addFix(rec, fix)) {
+      recDirty++;
+      map?.setTrack(rec.lat, rec.lon);
+      if (recDirty >= 5 || Date.now() - recSavedAt > 30000) flushRec();
+    }
+    map?.setPosition({ lat: fix.lat, lon: fix.lon, accuracyM: fix.accuracyM, onRoute: near && near.offM > 15 ? { lat: near.lat, lon: near.lon } : null }, follow);
+    applyHeading();
+    render();
+  }
+  function flushRec() {
+    if (!rec) return;
+    recDirty = 0;
+    recSavedAt = Date.now();
+    void putTrack(rec).catch(() => { notice = 'שמירת ההקלטה בטלפון נכשלה (ייתכן שאין מקום פנוי).'; render(); });
+  }
+
+  // ---------- כפתורים ----------
+  function onFollow() {
+    if (watchId == null) return startGps();
+    follow = true;
+    if (fix) map?.setPosition({ lat: fix.lat, lon: fix.lon, accuracyM: fix.accuracyM, onRoute: near && near.offM > 15 ? { lat: near.lat, lon: near.lon } : null }, true);
+    applyHeading();
+    renderFabs();
+  }
+  async function onCompass() {
+    if (!settings.nav.headingUp) {
+      const ok = await enableCompass();
+      settings.nav.headingUp = true;
+      follow = true;
+      if (!ok && course == null) notice = 'המצפן אינו זמין בדפדפן הזה. המפה תסתובב לפי כיוון ההליכה כשתהיה בתנועה.';
+    } else {
+      settings.nav.headingUp = false;
+      map?.setBearing(0);
+    }
+    save();
+    applyHeading();
+    render();
+  }
+  function onRecord() {
+    if (rec) {
+      rec.endedAt = Date.now();
+      const done = rec;
+      rec = null;
+      void putTrack(done).catch(() => {});
+      savedTrack = done.lat.length > 1 ? done : null;
+      notice = done.lat.length > 1 ? '' : 'ההקלטה נעצרה. לא נקלטו נקודות מדויקות מספיק, ולכן לא נשמר מסלול.';
+      expanded = true;
+    } else {
+      const now = Date.now();
+      rec = { id: `trk-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`, tripId: trip?.id ?? null, name: `הקלטה ${fmtDayTime(now, tz)}`, startedAt: now, endedAt: null, lat: [], lon: [], ele: [], t: [] };
+      savedTrack = null;
+      map?.setTrack([], []);
+      if (fix) addFix(rec, fix);
+      flushRec();
+      if (watchId == null) startGps();
+    }
+    render();
+  }
+  function toggleSheet() {
+    expanded = !expanded;
+    render();
+  }
+
+  // ---------- תצוגה ----------
+  const cell = (value: string, label: string, cls = '') => h('div', { class: cls }, h('b', {}, num(value)), h('span', {}, label));
+  function renderFabs() {
+    followBtn.classList.toggle('on', watchId != null && follow);
+    followBtn.classList.toggle('off', watchId == null);
+    compassBtn.classList.toggle('on', settings.nav.headingUp);
+    compassBtn.textContent = settings.nav.headingUp ? '▲' : 'N';
+    recBtn.classList.toggle('on', !!rec);
+    recBtn.textContent = rec ? '■' : '●';
+    recBtn.setAttribute('aria-label', rec ? 'עצור הקלטה' : 'הקלט מסלול');
+  }
+  function renderSummary() {
+    const now = Date.now();
+    const cells: Node[] = [];
+    if (!fix) {
+      set(summary, h('div', { class: 'nav-hint' }, gpsError ? h('span', { class: 'bad' }, gpsError) : watchId != null ? 'מחפש מיקום…' : 'לחץ על ◎ כדי להציג את המיקום שלך.'));
+      return;
+    }
+    if (trip && d && near) {
+      const left = remaining(d.dist, d.ele, d.hasEle, near.alongM);
+      const started = now >= trip.plan.departUtc;
+      const end = started ? updatedEnd(now, near.alongM, d.arriveAt, d.timeline.endUtc) : d.timeline.endUtc;
+      cells.push(cell(dist(left.distM), 'נותרו'), cell(fmtTime(end, tz), started ? 'סיום משוער' : 'סיום לפי התוכנית'), cell(dist(near.offM), 'מהמסלול', monitor.off ? 'bad' : ''));
+    } else {
+      const sp = recentSpeedKmh(fixes);
+      const st = rec ? trackStats(rec) : null;
+      cells.push(st ? cell(dist(st.distanceM), 'הוקלטו') : cell(sp == null ? '—' : `${sp.toFixed(1)}`, 'קמ"ש'),
+        cell(fix.ele == null ? '—' : `${Math.round(fix.ele)} מ׳`, 'גובה GPS'),
+        st ? cell(fmtDuration(st.elapsedMs), 'זמן') : cell(`±${Math.round(fix.accuracyM)} מ׳`, 'דיוק'));
+    }
+    set(summary, ...cells);
+  }
+  function renderAlerts() {
+    const now = Date.now();
+    const stale = fix && watchId != null && now - fix.at > 60000;
+    if (monitor.off && near) {
+      alertBox.classList.remove('hidden');
+      set(alertBox, `ירדת מהמסלול: ${dist(near.offM)} ממנו`, h('div', { class: 'sub' }, 'הקו המקווקו במפה מוביל לנקודה הקרובה במסלול.'));
+    } else alertBox.classList.add('hidden');
+    const text = stale ? `המיקום לא התעדכן כבר ${fmtDuration(now - fix!.at)}. ייתכן שאין קליטת GPS.` : fix && fix.accuracyM > 60 ? `דיוק המיקום נמוך (±${Math.round(fix.accuracyM)} מ׳). התראת ירידה מהמסלול מושהית.` : notice;
+    noteBox.classList.toggle('hidden', !text);
+    noteBox.textContent = text;
+  }
+  function renderDetails() {
+    details.classList.toggle('hidden', !expanded);
+    handle.setAttribute('aria-expanded', String(expanded));
+    if (!expanded) return;
+    const now = Date.now();
+    const parts: (Node | null)[] = [];
+    if (trip && d) {
+      parts.push(canvas);
+      if (fix && near) {
+        const left = remaining(d.dist, d.ele, d.hasEle, near.alongM);
+        const sp = recentSpeedKmh(fixes);
+        const delayMin = Math.round((now - d.arriveAt(near.alongM)) / 60000);
+        const hd = heading();
+        parts.push(h('div', { class: 'nav-grid' },
+          cell(`${km(near.alongM)} / ${km(d.totalM)}`, 'ק"מ שעברת'),
+          cell(left.ascentM == null ? '—' : `↑${fmt(left.ascentM)} מ׳`, 'עלייה שנותרה'),
+          cell(sp == null ? '—' : sp.toFixed(1), 'קמ"ש (דקה אחרונה)'),
+          cell(fix.ele == null ? '—' : `${Math.round(fix.ele)} מ׳`, 'גובה GPS'),
+          cell(`±${Math.round(fix.accuracyM)} מ׳`, 'דיוק'),
+          cell(hd == null ? '—' : `${Math.round(hd)}° ${compassName(hd)}`, 'כיוון')),
+          now >= trip.plan.departUtc && Math.abs(delayMin) >= 5 ? h('p', {}, delayMin > 0 ? `מאחר בכ-${fmtDuration(delayMin * 60000)} לעומת התוכנית.` : `מקדים בכ-${fmtDuration(-delayMin * 60000)} לעומת התוכנית.`) : null,
+          monitor.off ? h('p', { class: 'muted small' }, 'שעת הסיום מחושבת מהנקודה הקרובה במסלול ואינה כוללת את הדרך אליה.') : null);
+      }
+      if (a && trip.forecast) {
+        const age = now - trip.forecast.fetchedAt;
+        const next = a.points.find((p) => p.distM >= (near?.alongM ?? 0) && !p.missing);
+        const v = (x: number | null, digits = 0) => (x == null ? '—' : fmt(x, digits));
+        parts.push(h('div', { class: `nav-wx lv${a.points.every((p) => p.missing) ? 'x' : a.level}` },
+          h('b', {}, a.summary),
+          next ? h('div', {}, `בהמשך, ק"מ ${km(next.distM)} (${fmtTime(next.arriveUtc, tz)}): `, num(`${v(next.temp.median)}°`), ' · רוח ', num(v(next.wind.median)), ' משבים ', num(v(next.gust.median)), ' קמ"ש · גשם ', num(`${v(next.precip.median, 1)} מ"מ`)) : null,
+          h('div', { class: 'sub' }, `תחזית Open-Meteo, נמשכה ${fmtAge(age)}.`, age > 6 * 3600000 ? ' הנתונים ישנים. עדכון במסך פרטי הטיול.' : '', ' שעות ההגעה לפי התוכנית, לא לפי המיקום.')));
+      } else {
+        parts.push(h('p', { class: 'muted' }, 'אין תחזית שמורה למסלול הזה. אפשר למשוך אותה במסך פרטי הטיול.'));
+      }
+    } else if (fix) {
+      const hd = heading();
+      const sp = recentSpeedKmh(fixes);
+      parts.push(h('div', { class: 'nav-grid' },
+        cell(sp == null ? '—' : sp.toFixed(1), 'קמ"ש (דקה אחרונה)'),
+        cell(hd == null ? '—' : `${Math.round(hd)}° ${compassName(hd)}`, 'כיוון'),
+        cell(`±${Math.round(fix.accuracyM)} מ׳`, 'דיוק'),
+        cell(`${fix.lat.toFixed(5)}, ${fix.lon.toFixed(5)}`, 'קואורדינטות', 'wide')));
+    }
+    if (rec) {
+      const st = trackStats(rec);
+      parts.push(h('div', { class: 'nav-rec' }, h('b', {}, '● מקליט'), ` ${dist(st.distanceM)} · ${fmtDuration(st.elapsedMs)}`, st.ascentM != null ? ` · ↑${fmt(st.ascentM)} מ׳ (GPS)` : '',
+        h('div', { class: 'muted small' }, 'ההקלטה נעצרת כשהמסך כבוי או כשהאפליקציה ברקע, ואז נוצר בה קו ישר על פני הפער.'),
+        h('button', { class: 'danger', style: 'margin-top:8px', onclick: () => onRecord() }, 'עצור ושמור הקלטה')));
+    } else if (savedTrack) {
+      const t = savedTrack;
+      const st = trackStats(t);
+      parts.push(h('div', { class: 'nav-rec' }, h('b', {}, 'ההקלטה נשמרה בטלפון'), ` ${dist(st.distanceM)} · ${fmtDuration(st.elapsedMs)}`,
+        h('div', { class: 'row', style: 'margin-top:8px' },
+          h('button', { onclick: () => exportTrack(t) }, 'ייצא GPX'),
+          h('button', { onclick: async () => { location.hash = `#/trip/${await trackToTrip(t, settings)}`; } }, 'שמור כמסלול'))));
+    }
+    if (!rec) parts.push(h('button', { class: 'block', style: 'margin-bottom:10px', onclick: () => onRecord() }, '● הקלט את המסלול שאני הולך'));
+    const toggle = (label: string, checked: boolean, on: (v: boolean) => void) => {
+      const input = h('input', { type: 'checkbox' });
+      input.checked = checked;
+      input.addEventListener('change', () => on(input.checked));
+      return h('label', {}, input, ' ', label);
+    };
+    const thr = h('select', { 'aria-label': 'סף התראת ירידה מהמסלול' }, ...[30, 50, 100, 200].map((m) => h('option', { value: String(m) }, `${m} מ׳`)));
+    thr.value = String(settings.nav.offRouteM);
+    thr.addEventListener('change', () => { settings.nav.offRouteM = +thr.value; (monitor as any).opts.thresholdM = +thr.value; save(); });
+    const layer = (key: 'hillshade' | 'contours' | 'trails', label: string) => toggle(label, settings.layers[key], (v) => { settings.layers[key] = v; map?.setLayers(settings.layers); save(); });
+    parts.push(
+      h('div', { class: 'toggles' }, layer('hillshade', 'תבליט'), layer('contours', 'קווי גובה'), layer('trails', 'שבילים מסומנים')),
+      h('div', { class: 'toggles' },
+        trip ? h('label', {}, 'התראת ירידה מהמסלול מעל ', thr) : null,
+        toggle('צליל התראה', settings.nav.sound, (v) => { settings.nav.sound = v; if (v) unlockAudio(); save(); }),
+        wakeState === 'unsupported' ? null : toggle('השאר מסך דלוק', settings.nav.keepAwake, (v) => { settings.nav.keepAwake = v; save(); if (v) void acquireWake(); else releaseWake(); })),
+      watchId != null ? h('button', { class: 'block', onclick: () => { stopGps(); fix = null; near = null; map?.setPosition(null); map?.setHeading(null); render(); } }, 'הפסק מיקום (חוסך סוללה)') : null,
+      h('p', { class: 'muted small' },
+        wakeState === 'on' ? 'המסך נשאר דלוק כל עוד המסך הזה פתוח. ' : wakeState === 'unsupported' ? 'הדפדפן הזה לא מאפשר להשאיר את המסך דלוק; בטל נעילה אוטומטית בהגדרות הטלפון. ' : '',
+        'הניווט, ההתראות וההקלטה פועלים רק כשהאפליקציה פתוחה והמסך דלוק. כשהמסך כבוי אין מעקב ואין התראות. המיקום אינו נשלח לשום מקום. שבילים ונקודות מ-OpenStreetMap אינם מאומתים.'),
+      trip ? h('a', { class: 'btn block', href: `#/trip/${trip.id}` }, 'פרטי הטיול, תחזית מלאה ואופליין') : h('a', { class: 'btn block', href: '#/trips' }, 'המסלולים שלי ומפות שמורות'),
+    );
+    set(details, ...parts);
+    if (trip && d) {
+      const bands = a ? riskSegments(d, a.points).map((s) => ({ fromM: s.fromM, toM: s.toM, color: s.level < 0 ? MISSING_COLOR : LEVEL_COLORS[s.level] })) : [];
+      drawProfile(canvas, d, bands, null, near ? near.alongM : null);
+    }
+  }
+  function render() {
+    if (disposed) return;
+    renderFabs();
+    renderSummary();
+    renderAlerts();
+    renderDetails();
+  }
+
+  // ---------- מפה ----------
+  let center: [number, number] | undefined;
+  try {
+    const m = /^(-?\d+\.\d+),(-?\d+\.\d+)$/.exec(localStorage.getItem(LAST_POS) ?? '');
+    if (m) center = [+m[2], +m[1]];
+  } catch { /* אחסון חסום */ }
+  render();
+  map = await createMap(mapEl, trip, d, settings.layers,
+    (text) => set(mapEl, h('div', { class: 'mapfail muted' }, text)),
+    (text) => { notice = text; render(); setTimeout(() => { if (notice === text) { notice = ''; render(); } }, 10000); },
+    { nav: true, center, zoom: center ? 13 : undefined });
+  if (disposed) { map?.destroy(); return () => {}; }
+  map?.onUserMove(() => { if (follow) { follow = false; renderFabs(); } });
+  map?.setRisk(a?.points ?? null);
+  if (rec) map?.setTrack(rec.lat, rec.lon);
+  if (settings.nav.autoGps) startGps();
+  const timer = setInterval(render, 15000);
+  const onResize = () => map?.resize();
+  window.addEventListener('resize', onResize);
+
+  return () => {
+    disposed = true;
+    clearInterval(timer);
+    stopGps();
+    if (rec) flushRec();
+    window.removeEventListener('resize', onResize);
+    window.removeEventListener('deviceorientationabsolute', onOrient as EventListener);
+    window.removeEventListener('deviceorientation', onOrient as EventListener);
+    document.removeEventListener('visibilitychange', onVisible);
+    document.documentElement.classList.remove('navmode');
+    void audio?.close().catch(() => {});
+    map?.destroy();
+  };
+}

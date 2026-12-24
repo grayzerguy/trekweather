@@ -8,7 +8,7 @@ import { calibrate } from './pace';
 import { fetchElevations, fetchForecast, ForecastError, type FetchPoint } from './openmeteo';
 import { assess, LEVEL_NAMES, type Assessment, type PointAssessment, type Stat } from './assess';
 import { DEFAULT_SETTINGS, modelLabel, THRESHOLD_INFO, type Settings, type Thresholds } from './settings';
-import { chunkStore, deleteRegion, getRegion, putRegion, deletePack, deleteTrails, deleteTrip, exportBackup, getPack, getTrails, getTrip, importBackup, listPacks, listTrips, loadSettings, putPack, putTrails, putTrip, saveSettings } from './store';
+import { deleteTrack, listTracks, chunkStore, deleteRegion, getRegion, putRegion, deletePack, deleteTrails, deleteTrip, exportBackup, getPack, getTrails, getTrip, importBackup, listPacks, listTrips, loadSettings, putPack, putTrails, putTrip, saveSettings } from './store';
 import { downloadPack, downloadStyleAssets, packBytes, packTotals, PackError, removePackFiles, type Pack } from './offline';
 import { downloadRegion, fetchManifest, regionBytesDone, regionComplete, RegionError, routeInRegion, type RegionManifest, type RegionState } from './region';
 import { REGION, REGION_BOUNDS, regionBaseUrl } from './regionmap';
@@ -20,8 +20,9 @@ import { windDirName } from './meteo';
 import { drawProfile } from './profile';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import type { RouteMap } from './map';
+import { trackStats, type Track } from './nav';
 
-const VERSION = '0.3.0 (מפת טיולים)';
+const VERSION = '0.4.0 (ניווט)';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -45,9 +46,9 @@ function credits() {
   );
 }
 
-function topBar(title: string, back: boolean) {
+function topBar(title: string, back: boolean, backHref = '#/trips') {
   return h('div', { class: 'top' },
-    back ? h('a', { class: 'btn icon', href: '#/', 'aria-label': 'חזרה לרשימת הטיולים' }, '→') : null,
+    back ? h('a', { class: 'btn icon', href: backHref, 'aria-label': backHref === '#/' ? 'חזרה למפה' : 'חזרה לרשימת המסלולים' }, '→') : null,
     h('h1', {}, title),
     h('a', { class: 'btn icon', href: '#/settings', 'aria-label': 'הגדרות' }, '⚙'),
   );
@@ -115,9 +116,21 @@ async function viewHome() {
       set(msg, h('div', { class: 'err', role: 'alert' }, e instanceof GpxError ? e.message : 'טעינת הקובץ נכשלה: ' + (e as Error).message));
     }
   });
+  const tracks = (await listTracks().catch(() => [] as Track[])).filter((t) => t.endedAt != null).sort((x, y) => y.startedAt - x.startedAt);
+  const trackCard = (t: Track) => {
+    const st = trackStats(t);
+    return h('div', { class: 'card' },
+      h('b', {}, t.name),
+      h('div', { class: 'muted' }, num(`${km(st.distanceM)} ק"מ`), ` · ${fmtDuration(st.elapsedMs)}`, st.ascentM != null ? [' · ', num(`↑${fmt(st.ascentM)} מ׳ (GPS)`)] : null),
+      h('div', { class: 'row', style: 'margin-top:8px' },
+        h('button', { onclick: async () => (await import('./navview')).exportTrack(t) }, 'ייצא GPX'),
+        h('button', { onclick: async () => { location.hash = `#/trip/${await (await import('./navview')).trackToTrip(t, settings)}`; } }, 'שמור כמסלול'),
+        h('button', { class: 'danger', onclick: async () => { if (confirm(`למחוק את "${t.name}"?`)) { await deleteTrack(t.id); await route(); } } }, 'מחק')));
+  };
   set(app, 
-    topBar('TrekWeather', false),
+    topBar('המסלולים שלי', true, '#/'),
     msg,
+    h('a', { class: 'btn block', href: '#/', style: 'margin-bottom:10px' }, 'מפה וניווט חופשי'),
     h('button', { class: 'primary block', onclick: () => fileInput.click() }, 'טען מסלול GPX'),
     fileInput,
     h('p', { class: 'muted', style: 'margin-top:8px' }, 'המסלול נשמר רק בטלפון הזה. לצורך התחזית והמפה נשלחות נקודות לאורך המסלול ל-Open-Meteo ולשרת המפות.'),
@@ -131,6 +144,8 @@ async function viewHome() {
           t.forecast ? ` · תחזית ${fmtAge(Date.now() - t.forecast.fetchedAt)}` : ' · אין תחזית',
           packIds.has(t.id) ? ' · מפה שמורה לאופליין' : ''));
     }),
+    tracks.length ? h('h2', { style: 'margin-top:16px' }, 'הקלטות') : null,
+    ...tracks.map(trackCard),
     h('a', { class: 'btn block', href: '#/maps', style: 'margin:12px 0' }, 'מפות שמורות והורדת מפת ישראל'),
     installGuide(),
     credits(),
@@ -711,6 +726,7 @@ async function viewTrip(id: string) {
 
   set(app, 
     topBar(trip.name, true),
+    h('a', { class: 'btn primary block', href: `#/nav/${trip.id}`, style: 'margin-bottom:12px' }, 'התחל ניווט'),
     bannerBox, msgBox,
     shownWarnings.length ? h('div', { class: 'note' }, ...shownWarnings.map((w) => h('div', {}, w))) : null,
     mapNote, mapEl, legend, togglesBox,
@@ -734,7 +750,7 @@ async function viewTrip(id: string) {
         if (!confirm(`למחוק את "${trip.name}" מהטלפון, כולל המפה השמורה שלו?`)) return;
         await removeTripData(trip.id);
         await deleteTrip(trip.id);
-        location.hash = '#/';
+        location.hash = '#/trips';
       } }, 'מחק טיול')),
     credits(),
   );
@@ -990,17 +1006,29 @@ async function viewSettings() {
 
 // ---------- ניתוב ----------
 
+let navSeq = 0;
 async function route() {
+  navSeq++;
   cleanup?.();
   cleanup = null;
   const hash = location.hash || '#/';
   scrollTo(0, 0);
   try {
     const m = hash.match(/^#\/trip\/([\w-]+)$/);
+    const n = hash.match(/^#\/nav\/([\w-]+)$/);
     if (m) await viewTrip(m[1]);
     else if (hash === '#/settings') await viewSettings();
     else if (hash === '#/maps') await viewMaps();
-    else await viewHome();
+    else if (hash === '#/trips') await viewHome();
+    else {
+      // המסך הראשי הוא המפה: ניווט לאורך מסלול, או מפה חופשית
+      const { viewNav } = await import('./navview');
+      const seq = ++navSeq;
+      const dispose = await viewNav({ app, settings, saveSettings, tripId: n ? n[1] : null });
+      // אם המשתמש עבר מסך בזמן הטעינה, סוגרים מיד את הניווט שנטען
+      if (seq === navSeq && (location.hash || '#/') === hash) cleanup = dispose;
+      else dispose();
+    }
   } catch (e) {
     set(app, topBar('TrekWeather', true), h('div', { class: 'err', role: 'alert' }, 'אירעה תקלה בטעינת המסך: ' + (e as Error).message));
   }
