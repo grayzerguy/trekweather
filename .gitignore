@@ -1,0 +1,5 @@
+node_modules
+dist
+*.gpx
+*.local
+.DS_Store
