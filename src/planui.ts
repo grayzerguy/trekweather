@@ -205,13 +205,14 @@ export function renderPlanning(box: HTMLElement, ctx: PlanCtx, st: PlanState): v
     st.poiBusy = false; rerender();
   };
   const pois = trip.pois ?? null;
-  const poiSec = section('מים, מחסה ונקודות מילוט', !!pois && pois.items.length > 0,
+  const poiSec = section('מים, מחסה, נקודות מילוט וקטעים קשים', !!pois && pois.items.length > 0,
     h('div', { class: 'note' }, 'המידע מ-OpenStreetMap ואינו מאומת: מעיין יכול להיות יבש או לא ראוי לשתייה, מחסה יכול להיות הרוס, וכביש אינו מבטיח רכב או קליטה. אל תתכנן את כמות המים על סמך הרשימה.'),
     pois ? (pois.items.length
       ? h('table', { class: 'plain' }, h('tbody', {}, ...pois.items.map((p) => h('tr', {},
         h('td', {}, `ק"מ ${km(p.alongM)}`), h('td', {}, h('b', {}, POI_NAMES[p.kind]), p.name ? ` ${p.name}` : '', p.note ? h('div', { class: 'muted small' }, p.note) : null),
         h('td', { class: 'muted' }, p.offM < 30 ? 'על המסלול' : `${Math.round(p.offM / 10) * 10} מ' מהמסלול`)))))
       : h('p', {}, `לא נמצאו ב-OpenStreetMap נקודות כאלה עד ${pois.radiusM} מ' מהמסלול. זה אינו אומר שאין מים או מחסה, רק שהם לא ממופים.`)) : null,
+    pois && !pois.items.some((p) => p.kind === 'hard') ? h('p', { class: 'muted small' }, 'לא נמצאו על המסלול קטעי שביל שמדורגים ב-OpenStreetMap כקשים או כלא ברורים. רוב השבילים שם אינם מדורגים כלל, ולכן זה אינו אומר שהמסלול קל.') : null,
     pois?.truncated ? h('p', { class: 'muted small' }, 'הרשימה קוצרה.') : null,
     st.poiMsg ? h('div', { class: 'err', role: 'alert' }, st.poiMsg + (pois ? ' מוצגת הרשימה הקודמת.' : ' אין רשימה להציג.')) : null,
     h('button', { class: 'block', disabled: st.poiBusy, onclick: () => void loadPois() }, st.poiBusy ? 'מחפש…' : pois ? 'חפש שוב' : 'חפש לאורך המסלול'),

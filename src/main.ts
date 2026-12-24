@@ -20,7 +20,7 @@ import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
 import { fmtBytes } from './tiles';
 import { fmtAge, fmtDay, fmtDayTime, fmtDuration, fmtTime, fromInputs, inputValues } from './tz';
 import { windDirName } from './meteo';
-import { drawProfile, effortLegend, slopeLegend } from './profile';
+import { drawProfile, effortLegend, slopeLegend, snowLegend } from './profile';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import type { RouteMap } from './map';
 import { trackStats, type Track } from './nav';
@@ -35,7 +35,7 @@ import { indexAtDistance } from './geo';
 import { snapshot } from './planning';
 import { fetchAir } from './airq';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -53,7 +53,7 @@ function credits() {
     h('p', {}, 'מפה: ', h('a', { href: 'https://openfreemap.org', target: '_blank', rel: 'noopener' }, 'OpenFreeMap'), ' © ',
       h('a', { href: 'https://www.openmaptiles.org/', target: '_blank', rel: 'noopener' }, 'OpenMapTiles'), ', נתונים מ-',
       h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, 'OpenStreetMap'), ' (ODbL). תבליט וקווי גובה: ',
-      h('a', { href: 'https://mapterhorn.com/attribution', target: '_blank', rel: 'noopener' }, '© Mapterhorn'), '. סימון שבילים: OpenStreetMap דרך Overpass API.'),
+      h('a', { href: 'https://mapterhorn.com/attribution', target: '_blank', rel: 'noopener' }, '© Mapterhorn'), '. סימון שבילים: OpenStreetMap דרך Overpass API. כיסוי שלג: We acknowledge the use of imagery provided by services from NASA\'s Global Imagery Browse Services (GIBS), part of NASA\'s Earth Science Data and Information System (ESDIS).'),
     h('p', {}, 'התחזית היא הערכה ואינה תחליף לשיקול דעת, לאזהרות רשמיות ולבדיקה בשטח. לשימוש אישי, לא מסחרי.'),
     h('p', {}, `TrekWeather ${VERSION}`),
   );
@@ -642,7 +642,7 @@ async function viewTrip(id: string) {
   }
 
   function renderToggles() {
-    const box = (label: string, key: 'hillshade' | 'contours' | 'trails' | 'slope') => {
+    const box = (label: string, key: 'hillshade' | 'contours' | 'trails' | 'slope' | 'snow') => {
       const input = h('input', { type: 'checkbox' });
       input.checked = !!settings.layers[key];
       input.addEventListener('change', async () => {
@@ -657,8 +657,9 @@ async function viewTrip(id: string) {
       });
       return h('label', {}, input, label);
     };
-    set(togglesBox, box('תבליט', 'hillshade'), box('קווי גובה', 'contours'), box('שבילים מסומנים', 'trails'), box('שיפועים תלולים', 'slope'),
+    set(togglesBox, box('תבליט', 'hillshade'), box('קווי גובה', 'contours'), box('שבילים מסומנים', 'trails'), box('שיפועים תלולים', 'slope'), box('כיסוי שלג (לוויין)', 'snow'),
       settings.layers.slope ? slopeLegend() : null,
+      settings.layers.snow ? snowLegend() : null,
       settings.layers.trails && inRegion ? h('span', { class: 'muted small' },
         regionReady ? 'שבילים מסומנים ונקודות עניין ממפת ישראל שבטלפון (OpenStreetMap). לא מאומת.' : 'שבילים מסומנים ונקודות עניין מ-OpenStreetMap, נטענים מהרשת. להורדה לטלפון: "מפות שמורות". לא מאומת.') : null,
       settings.layers.trails && trails ? h('span', { class: 'muted small' },
@@ -936,6 +937,8 @@ async function viewTrip(id: string) {
     const { createMap } = await import('./map');
     if (!alive) return;
     const created = await createMap(mapEl, trip, d, settings.layers, mapFail, (text) => set(mapNote, h('div', { class: 'note' }, text)));
+    // מתג שכבה שסומן בזמן שהמפה נטענה: מחילים את ההגדרות העדכניות
+    created?.setLayers(settings.layers);
     if (!alive) return void created?.destroy();
     map = created;
     map?.setRisk(a?.points ?? null);

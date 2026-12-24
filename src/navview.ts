@@ -8,7 +8,7 @@ import { parseGpx } from './gpx';
 import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
 import { createMap, type RouteMap } from './map';
 import { addFix, compassName, OffRouteMonitor, OFF_ROUTE_DEFAULTS, recentSpeedKmh, remaining, smoothAngle, trackStats, trackToGpx, type GpsFix, type Track, JumpDetector } from './nav';
-import { drawProfile, effortLegend, slopeLegend } from './profile';
+import { drawProfile, effortLegend, slopeLegend, snowLegend } from './profile';
 import { derive, reverseTrip, tripFromGpx, type Derived } from './route';
 import { areaAt } from './areas';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
@@ -493,10 +493,11 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     const thr = h('select', { 'aria-label': 'סף התראת ירידה מהמסלול' }, ...[30, 50, 100, 200].map((m) => h('option', { value: String(m) }, `${m} מ׳`)));
     thr.value = String(settings.nav.offRouteM);
     thr.addEventListener('change', () => { settings.nav.offRouteM = +thr.value; (monitor as any).opts.thresholdM = +thr.value; save(); });
-    const layer = (key: 'hillshade' | 'contours' | 'trails' | 'slope', label: string) => toggle(label, !!settings.layers[key], (v) => { settings.layers[key] = v; map?.setLayers(settings.layers); save(); renderDetails(); });
+    const layer = (key: 'hillshade' | 'contours' | 'trails' | 'slope' | 'snow', label: string) => toggle(label, !!settings.layers[key], (v) => { settings.layers[key] = v; map?.setLayers(settings.layers); save(); renderDetails(); });
     parts.push(
-      h('div', { class: 'toggles' }, layer('hillshade', 'תבליט'), layer('contours', 'קווי גובה'), layer('trails', 'שבילים מסומנים'), layer('slope', 'שיפועים תלולים')),
+      h('div', { class: 'toggles' }, layer('hillshade', 'תבליט'), layer('contours', 'קווי גובה'), layer('trails', 'שבילים מסומנים'), layer('slope', 'שיפועים תלולים'), layer('snow', 'כיסוי שלג (לוויין)')),
       settings.layers.slope ? slopeLegend() : null,
+      settings.layers.snow ? snowLegend() : null,
       radarCtl.el,
       h('div', { class: 'toggles' },
         trip ? h('label', {}, 'התראת ירידה מהמסלול מעל ', thr) : null,

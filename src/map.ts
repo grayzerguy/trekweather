@@ -23,6 +23,10 @@ maplibregl.setWorkerUrl(new URL(workerUrl, location.href).href);
 const toHttps = (u: string) => 'https://' + u.slice('tw://'.length);
 const toTw = (u: string) => 'tw://' + u.slice('https://'.length);
 const OFM_TILE = /^tw:\/\/tiles\.openfreemap\.org\/planet\/[^/]+\/(\d+)\/(\d+)\/(\d+)\.pbf$/;
+/** שלג מזוהה מלוויין: שכבת VIIRS (NOAA-20) היומית של NASA GIBS. צבע = שלג; שקוף = אין שלג, ענן, לילה או אין נתון. */
+const SNOW_TILES = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_NDSI_Snow_Cover/default/{date}/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png';
+/** התמונה היומית המלאה האחרונה: אתמול לפי UTC */
+export const snowDate = (now = Date.now()) => new Date(now - 86400000).toISOString().slice(0, 10);
 let protocolReady = false;
 let dem: InstanceType<typeof mlcontour.DemSource> | null = null;
 
@@ -76,6 +80,8 @@ export interface Layers {
   trails: boolean;
   /** הצללת שיפועים תלולים (מעל 27°), מחושבת בטלפון מנתוני הגובה */
   slope?: boolean;
+  /** כיסוי שלג מלוויין (NASA GIBS, VIIRS), תמונת אתמול. מקוון בלבד. */
+  snow?: boolean;
 }
 
 export interface Position {
@@ -154,6 +160,8 @@ async function buildStyle(): Promise<{ style: any; fromCache: boolean }> {
     type: 'raster-dem', tiles: [dem!.sharedDemProtocolUrl], tileSize: 512, encoding: 'terrarium', minzoom: DEM_MINZOOM, maxzoom: DEM_MAXZOOM,
     attribution: '<a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">© Mapterhorn</a>',
   };
+  style.sources.snow = { type: 'raster', tiles: [SNOW_TILES.replace('{date}', snowDate())], tileSize: 256, minzoom: 3, maxzoom: 8,
+    attribution: '<a href="https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api" target="_blank" rel="noopener">NASA GIBS</a>' };
   style.sources.slope = { type: 'raster', tiles: ['twslope://{z}/{x}/{y}'], tileSize: 512, minzoom: Math.max(DEM_MINZOOM, 10), maxzoom: Math.min(DEM_MAXZOOM, 13) };
   style.sources.contours = {
     type: 'vector', minzoom: 12, maxzoom: 13,
@@ -162,6 +170,7 @@ async function buildStyle(): Promise<{ style: any; fromCache: boolean }> {
   const terrain = [
     { id: 'tw-hillshade', type: 'hillshade', source: 'dem', minzoom: DEM_MINZOOM,
       paint: { 'hillshade-exaggeration': 0.4, 'hillshade-shadow-color': '#3d3324', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#5a4a32' } },
+    { id: 'tw-snow', type: 'raster', source: 'snow', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.6, 'raster-resampling': 'nearest' } },
     { id: 'tw-slope', type: 'raster', source: 'slope', minzoom: 10, layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.5, 'raster-fade-duration': 0 } },
     { id: 'tw-contour', type: 'line', source: 'contours', 'source-layer': 'contours', minzoom: 12,
       paint: { 'line-color': '#8a5a2b', 'line-opacity': 0.55, 'line-width': ['match', ['get', 'level'], 1, 1.2, 0.5] } },
@@ -351,6 +360,7 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     const vis = (id: string, on: boolean) => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
     vis('tw-hillshade', layers.hillshade);
     vis('tw-slope', !!layers.slope);
+    vis('tw-snow', !!layers.snow);
     vis('tw-contour', layers.contours);
     vis('tw-contour-label', layers.contours);
     for (const id of ['trails-case', 'trails-line', 'trails-label', 'hike-trail-case', 'hike-trail', 'hike-trail-label', 'hike-poi', 'hike-poi-label', 'hike-parking', 'hike-way-track', 'hike-way-path']) vis(id, layers.trails);

@@ -179,3 +179,11 @@ export function slopeLegend(): HTMLElement {
   return h('div', { class: 'effort-legend' }, h('span', {}, 'שיפוע המדרון:'), ...SLOPE_CLASSES.map((c) => h('span', {}, h('i', { style: `background:rgb(${c.rgb.join(',')});height:10px` }), h('span', { dir: 'ltr' }, c.label))),
     h('span', {}, 'מחושב מנתוני גובה ברזולוציה של עשרות מטרים: מצוק קטן או מדרגה לא ייראו. אינו הערכת סיכון מפולות.'));
 }
+
+/** הסבר לשכבת כיסוי השלג */
+export function snowLegend(): HTMLElement {
+  const day = new Date(Date.now() - 86400000).toISOString().slice(0, 10).split('-').reverse().join('.');
+  return h('div', { class: 'effort-legend' },
+    h('span', {}, h('i', { style: 'background:linear-gradient(90deg,#f0f080,#f0b488,#f08585);height:10px;width:36px' }), `שלג שזוהה מלוויין ב-${day} (מעט ← הרבה)`),
+    h('span', {}, 'מקום בלי צבע אינו בהכרח בלי שלג: ענן, לילה או חוסר נתון נראים אותו דבר. רזולוציה של מאות מטרים, נראה רק במבט רחב, ורק עם רשת. מקור: NASA GIBS (VIIRS, NOAA-20).'));
+}

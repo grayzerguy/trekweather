@@ -64,3 +64,31 @@ describe('איכות אוויר', () => {
     expect(eaqiBand(120).level).toBe(3);
   });
 });
+
+import { hardNote } from '../src/poi';
+
+describe('קטעי שביל קשים', () => {
+  it('מזהה דירוג T3 ומעלה, שביל לא ברור וויה פראטה, ומתעלם משביל רגיל', () => {
+    expect(hardNote({ highway: 'path', sac_scale: 'mountain_hiking' })).toBeNull();
+    expect(hardNote({ highway: 'path' })).toBeNull();
+    expect(hardNote({ highway: 'path', sac_scale: 'alpine_hiking' })).toMatch(/T4/);
+    expect(hardNote({ highway: 'path', trail_visibility: 'horrible' })).toMatch(/כמעט לא נראה/);
+    expect(hardNote({ highway: 'via_ferrata' })).toMatch(/ויה פראטה/);
+    expect(poiQuery('31,35,31.1,35')).toMatch(/sac_scale/);
+  });
+  it('מציג קטע קשה שעל המסלול בתחילתו, לא קטע רחוק, ומאחד מקטעים רצופים', () => {
+    const way = (id: number, fromKm: number, toKm: number, offM: number, tags: Record<string, string>) => ({ type: 'way', id, tags: { highway: 'path', ...tags },
+      geometry: [{ lat: atKm(fromKm), lon: east(offM) }, { lat: atKm((fromKm + toKm) / 2), lon: east(offM) }, { lat: atKm(toKm), lon: east(offM) }] });
+    const r = parsePois({ elements: [
+      way(1, 3, 3.6, 5, { sac_scale: 'demanding_mountain_hiking' }),
+      way(2, 3.6, 4.2, 5, { sac_scale: 'demanding_mountain_hiking' }), // המשך של אותו קטע
+      way(3, 6, 6.5, 300, { sac_scale: 'alpine_hiking' }), // שביל אחר, 300 מ' מהמסלול
+      way(4, 8, 8.4, 10, { trail_visibility: 'bad' }),
+      way(5, 9, 9.2, 5, { sac_scale: 'hiking' }), // לא קשה: בלי שום תג אחר זה "כביש"? לא, path אינו נקודת מילוט
+    ] }, lat, lon, dist, 1);
+    const hard = r.items.filter((p) => p.kind === 'hard');
+    expect(hard.map((p) => Math.round(p.alongM / 100) / 10)).toEqual([3, 8]);
+    expect(hard[0].note).toMatch(/T3/);
+    expect(hard[1].note).toMatch(/לא ברור/);
+  });
+});

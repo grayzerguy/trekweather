@@ -2,7 +2,7 @@
 import { nearestOnRoute } from './locate';
 import { overpassBusy, overpassPost } from './trails';
 
-export type PoiKind = 'water' | 'spring' | 'shelter' | 'hut' | 'camp' | 'phone' | 'road';
+export type PoiKind = 'water' | 'spring' | 'shelter' | 'hut' | 'camp' | 'phone' | 'road' | 'hard';
 
 export interface Poi {
   kind: PoiKind;
@@ -22,8 +22,26 @@ export interface RoutePois {
   truncated: boolean;
 }
 
-export const POI_NAMES: Record<PoiKind, string> = { water: 'מי שתייה', spring: 'מעיין', shelter: 'מחסה', hut: 'בקתה', camp: 'חניון לילה', phone: 'טלפון חירום', road: 'כביש (נקודת מילוט)' };
+export const POI_NAMES: Record<PoiKind, string> = { water: 'מי שתייה', spring: 'מעיין', shelter: 'מחסה', hut: 'בקתה', camp: 'חניון לילה', phone: 'טלפון חירום', hard: 'קטע קשה', road: 'כביש (נקודת מילוט)' };
 export const POI_RADIUS_M = 500;
+
+/** קטע שביל שמסומן ב-OSM כקשה נחשב "על המסלול" עד המרחק הזה ממנו */
+export const HARD_RADIUS_M = 40;
+/** דירוג SAC של השביל (T1–T6). מ-T3 ומעלה מוצג כקטע קשה. */
+export const SAC: Record<string, { t: number; he: string }> = {
+  hiking: { t: 1, he: 'הליכה' }, mountain_hiking: { t: 2, he: 'הליכה הררית' }, demanding_mountain_hiking: { t: 3, he: 'הליכה הררית תובענית, ייתכנו קטעים חשופים' },
+  alpine_hiking: { t: 4, he: 'הליכה אלפינית, נדרש שימוש בידיים' }, demanding_alpine_hiking: { t: 5, he: 'הליכה אלפינית תובענית, טיפוס קל' }, difficult_alpine_hiking: { t: 6, he: 'הליכה אלפינית קשה, טיפוס' },
+};
+const VIS: Record<string, string> = { bad: 'השביל לא ברור בשטח', horrible: 'השביל כמעט לא נראה בשטח', no: 'אין שביל נראה בשטח' };
+/** תיאור הקושי של דרך לפי התגים שלה, או null כשאין בה סימון של קושי */
+export function hardNote(t: Record<string, string>): string | null {
+  const n: string[] = [];
+  if (t.highway === 'via_ferrata') n.push('ויה פראטה (מסלול מאובטח בכבלים, נדרש ציוד)');
+  const sac = SAC[t.sac_scale ?? ''];
+  if (sac && sac.t >= 3) n.push(`דירוג T${sac.t}: ${sac.he}`);
+  if (VIS[t.trail_visibility ?? '']) n.push(VIS[t.trail_visibility]);
+  return n.length ? n.join('. ') : null;
+}
 
 export class PoiError extends Error {}
 
@@ -48,11 +66,17 @@ export function poiQuery(line: string, r = POI_RADIUS_M): string {
  node${a}[emergency=phone];
 )->.p;
 way${a}[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified)$"]->.r;
+(way(around:${HARD_RADIUS_M + 30},${line})[highway~"^(path|footway|track)$"][sac_scale~"^(demanding_mountain_hiking|alpine_hiking|demanding_alpine_hiking|difficult_alpine_hiking)$"];
+ way(around:${HARD_RADIUS_M + 30},${line})[highway~"^(path|footway|track)$"][trail_visibility~"^(bad|horrible|no)$"];
+ way(around:${HARD_RADIUS_M + 30},${line})[highway=via_ferrata];
+)->.h;
 .p out center tags 300;
-.r out geom tags 120;`;
+.r out geom tags 120;
+.h out geom tags 150;`;
 }
 
 function kindOf(tags: Record<string, string>): PoiKind | null {
+  if (tags.highway && hardNote(tags)) return 'hard';
   if (tags.highway) return 'road';
   if (tags.amenity === 'drinking_water' || tags.amenity === 'water_point') return 'water';
   if (tags.natural === 'spring') return 'spring';
@@ -81,6 +105,16 @@ export function parsePois(json: any, lat: number[], lon: number[], dist: number[
     const kind = kindOf(tags);
     if (!kind) continue;
     const name = String(tags['name:he'] ?? tags.name ?? '').slice(0, 60);
+    if (kind === 'hard') {
+      // תחילת הקטע הקשה לאורך המסלול: הנקודה המוקדמת ביותר של הדרך שנמצאת על המסלול
+      let first: Poi | null = null;
+      for (const g of Array.isArray(el.geometry) ? el.geometry : []) {
+        const f = nearestOnRoute(lat, lon, dist, g.lat, g.lon);
+        if (f && f.offM <= HARD_RADIUS_M && (!first || f.alongM < first.alongM)) first = { kind, name, lat: g.lat, lon: g.lon, alongM: f.alongM, offM: f.offM, note: hardNote(tags) ?? '' };
+      }
+      if (first) items.push(first);
+      continue;
+    }
     if (kind === 'road') {
       // הנקודה בכביש שקרובה ביותר למסלול
       let best: Poi | null = null;
@@ -107,6 +141,9 @@ export function parsePois(json: any, lat: number[], lon: number[], dist: number[
       continue;
     }
     if (p.kind === 'road') lastRoad = out.length;
+    // דרך קשה אחת ממופה לעיתים כמה מקטעים רצופים עם אותו סימון: מציגים אותה פעם אחת
+    const prev = out[out.length - 1];
+    if (p.kind === 'hard' && prev?.kind === 'hard' && prev.note === p.note && p.alongM - prev.alongM < 1500) continue;
     out.push(p);
   }
   return { fetchedAt: now, radiusM, items: out.slice(0, 80), truncated: out.length > 80 || json.elements.length >= 420 };
