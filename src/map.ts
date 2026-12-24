@@ -86,6 +86,8 @@ export interface RouteMap {
   setTrack(lat: number[], lon: number[]): void;
   /** נקרא כשהמשתמש מזיז את המפה בעצמו */
   onUserMove(cb: () => void): void;
+  /** נקרא כשסיבוב המפה משתנה, עם הכיוון שבראש המסך במעלות */
+  onRotate(cb: (bearing: number) => void): void;
   fitRoute(): void;
   resize(): void;
   destroy(): void;
@@ -249,7 +251,8 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
       'CooperativeGesturesHandler.MobileHelpText': 'הזז את המפה בשתי אצבעות',
     },
   });
-  map.touchZoomRotate.disableRotation();
+  // בניווט אפשר לסובב את המפה בשתי אצבעות; במסך הטיול היא תמיד מוצפנת
+  if (!opts.nav) map.touchZoomRotate.disableRotation();
   if (!opts.nav) map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), opts.nav ? 'bottom-right' : 'bottom-left');
 
@@ -285,7 +288,8 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
         geometry: { type: 'Point' as const, coordinates: [trip!.lon[i], trip!.lat[i]] },
       };
     });
-  const color: any = ['match', ['get', 'level'], 0, LEVEL_COLORS[0], 1, LEVEL_COLORS[1], 2, LEVEL_COLORS[2], 3, LEVEL_COLORS[3], MISSING_COLOR];
+  const color: any = ['match', ['get', 'level'], 0, LEVEL_COLORS[0], 1, LEVEL_COLORS[1], 2, LEVEL_COLORS[2], 3, LEVEL_COLORS[3], opts.nav ? '#6a3df0' : MISSING_COLOR];
+  // בניווט, מסלול בלי תחזית מקבל סגול בולט: אפור שקוף נבלע בתבליט
   const src = (id: string) => map.getSource(id) as maplibregl.GeoJSONSource | undefined;
 
   const applyRisk = (points: PointAssessment[] | null) => {
@@ -334,11 +338,18 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     map.addSource('samples', { type: 'geojson', data: empty });
     map.addSource('me', { type: 'geojson', data: empty });
     map.addSource('rec', { type: 'geojson', data: empty });
-    map.addLayer({ id: 'route-case', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 9 } });
-    map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': 5 } });
+    if (opts.nav) {
+      // בניווט המסלול הוא פס רחב ושקוף מתחת לשבילים המסומנים, כדי שצבע הסימון של השביל יישאר גלוי
+      const under = map.getLayer('hike-trail-case') ? 'hike-trail-case' : firstSymbol;
+      map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': color, 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 9, 14, 16, 17, 26] } }, under);
+    } else {
+      map.addLayer({ id: 'route-case', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 9 } });
+      map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': 5 } });
+    }
     map.addLayer({
       id: 'samples', type: 'circle', source: 'samples',
-      paint: { 'circle-radius': ['case', ['==', ['get', 'peak'], 1], 8, 5], 'circle-color': color, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 },
+      paint: { 'circle-radius': opts.nav ? ['case', ['==', ['get', 'peak'], 1], 6, 3.5] : ['case', ['==', ['get', 'peak'], 1], 8, 5], 'circle-color': color, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 },
     });
     map.addLayer({ id: 'rec-case', type: 'line', source: 'rec', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 6, 'line-opacity': 0.9 } });
     map.addLayer({ id: 'rec-line', type: 'line', source: 'rec', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#d100b8', 'line-width': 3.5 } });
@@ -403,6 +414,9 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     },
     onUserMove(cb) {
       userMove = cb;
+    },
+    onRotate(cb) {
+      map.on('rotate', () => cb(map.getBearing()));
     },
     fitRoute() {
       if (hasRoute) map.fitBounds([west, south, east, north], { padding: fitPadding, maxZoom: 15, bearing: 0, duration: 500 });

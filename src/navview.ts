@@ -54,6 +54,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   let compass: number | null = null;
   let compassAt = 0;
   let compassOn = false;
+  let mapBearing = 0;
   let course: number | null = null;
   let arrived = false;
   let notice = '';
@@ -84,7 +85,8 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   const canvas = h('canvas', { class: 'profile', role: 'img', 'aria-label': 'פרופיל גובה עם המיקום הנוכחי' });
   const handle = h('button', { class: 'nav-handle', 'aria-label': 'הרחב או כווץ את לוח הנתונים', 'aria-expanded': 'false', onclick: () => toggleSheet() }, h('span', {}));
   const followBtn = h('button', { class: 'fab', 'aria-label': 'המיקום שלי', onclick: () => onFollow() }, '◎');
-  const compassBtn = h('button', { class: 'fab', 'aria-label': 'כיוון המפה', onclick: () => onCompass() }, 'N');
+  const needle = h('span', { class: 'needle' }, h('i', {}), 'N');
+  const compassBtn = h('button', { class: 'fab compass', 'aria-label': 'כיוון המפה', onclick: () => onCompass() }, needle);
   const recBtn = h('button', { class: 'fab rec', 'aria-label': 'הקלטת מסלול', onclick: () => onRecord() }, '●');
   const fitBtn = trip ? h('button', { class: 'fab', 'aria-label': 'הצג את כל המסלול', onclick: () => { follow = false; settings.nav.headingUp = false; map?.setBearing(0); map?.fitRoute(); renderFabs(); } }, '⤢') : null;
   const root = h('div', { class: 'nav' },
@@ -246,6 +248,11 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     renderFabs();
   }
   async function onCompass() {
+    // מפה שסובבה ביד: הלחיצה הראשונה מצפינה אותה
+    if (!settings.nav.headingUp && Math.abs(mapBearing) > 2) {
+      map?.setBearing(0);
+      return;
+    }
     if (!settings.nav.headingUp) {
       const ok = await enableCompass();
       settings.nav.headingUp = true;
@@ -290,7 +297,9 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     followBtn.classList.toggle('on', watchId != null && follow);
     followBtn.classList.toggle('off', watchId == null);
     compassBtn.classList.toggle('on', settings.nav.headingUp);
-    compassBtn.textContent = settings.nav.headingUp ? '▲' : 'N';
+    // המחט מצביעה תמיד לצפון האמיתי על המפה
+    needle.style.transform = `rotate(${-mapBearing}deg)`;
+    compassBtn.setAttribute('aria-label', settings.nav.headingUp ? 'המפה מסתובבת לכיוון ההליכה. לחץ להצפנה' : Math.abs(mapBearing) > 2 ? 'הצפן את המפה' : 'סובב את המפה לכיוון ההליכה');
     recBtn.classList.toggle('on', !!rec);
     recBtn.textContent = rec ? '■' : '●';
     recBtn.setAttribute('aria-label', rec ? 'עצור הקלטה' : 'הקלט מסלול');
@@ -433,6 +442,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     { nav: true, center, zoom: center ? 13 : undefined });
   if (disposed) { map?.destroy(); return () => {}; }
   map?.onUserMove(() => { if (follow) { follow = false; renderFabs(); } });
+  map?.onRotate((b) => { mapBearing = b; renderFabs(); });
   map?.setRisk(a?.points ?? null);
   if (rec) map?.setTrack(rec.lat, rec.lon);
   if (settings.nav.autoGps) startGps();
