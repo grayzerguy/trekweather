@@ -1,6 +1,6 @@
 /** מים, מחסה ונקודות מילוט לאורך המסלול, מ-OpenStreetMap דרך Overpass. המידע אינו מאומת. */
 import { nearestOnRoute } from './locate';
-import { OVERPASS_URL } from './trails';
+import { overpassBusy, overpassPost } from './trails';
 
 export type PoiKind = 'water' | 'spring' | 'shelter' | 'hut' | 'camp' | 'phone' | 'road';
 
@@ -116,11 +116,11 @@ export async function fetchPois(lat: number[], lon: number[], dist: number[], fe
   if ((dist[dist.length - 1] ?? 0) > 150000) throw new PoiError('המסלול ארוך מדי לחיפוש נקודות בבקשה אחת (מעל 150 ק"מ).');
   let res: Response;
   try {
-    res = await fetchFn(OVERPASS_URL, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(poiQuery(routeLine(lat, lon, dist))) });
+    res = await overpassPost(poiQuery(routeLine(lat, lon, dist)), fetchFn);
   } catch {
     throw new PoiError('אין חיבור לשרת Overpass. נסה שוב מאוחר יותר.');
   }
-  if (res.status === 429 || res.status === 504) throw new PoiError('שרת Overpass עמוס כרגע. נסה שוב בעוד כמה דקות.');
+  if (overpassBusy(res.status)) throw new PoiError('שרת Overpass עמוס כרגע. נסה שוב בעוד כמה דקות.');
   if (!res.ok) throw new PoiError(`שרת Overpass החזיר שגיאה (HTTP ${res.status}).`);
   let json: any;
   try { json = await res.json(); } catch { throw new PoiError('התקבלה מ-Overpass תשובה שאינה ניתנת לקריאה.'); }

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { fetchGraph } from '../src/router';
+import { overpassPost } from '../src/trails';
 import { distM, graphFromOverpass, routingBbox, routingQuery, RouterError, wayCost, type Bbox } from '../src/router';
 
 // רשת קטנה ליד עין גדי. 0.001 מעלות רוחב = 111 מ'.
@@ -63,5 +65,18 @@ describe('ניתוב לאורך שבילים', () => {
     expect(b[0]).toBeLessThan(31.46 - 0.012);
     expect(routingQuery(b)).toMatch(/^\[out:json\]\[timeout:25\];way\[highway~"[^"]+"\]\(31\.\d+,35\.\d+,31\.\d+,35\.\d+\);out geom qt;$/);
     expect(routingBbox([{ lat: 31, lon: 35 }, { lat: 32, lon: 35.5 }])).toBeNull();
+  });
+  it('תקלה זמנית (502): ניסיון נוסף אחד, ואם גם הוא נכשל - תקלה ברורה', async () => {
+    let calls = 0;
+    const flaky = (async () => (++calls === 1 ? new Response('bad gateway', { status: 502 }) : new Response(JSON.stringify(json), { status: 200 }))) as typeof fetch;
+    const res = await overpassPost('q', flaky, 1);
+    expect(res.status).toBe(200);
+    expect(calls).toBe(2);
+    calls = 0;
+    const down = (async () => { calls++; return new Response('x', { status: 502 }); }) as typeof fetch;
+    const realTimeout = globalThis.setTimeout;
+    (globalThis as any).setTimeout = (fn: () => void) => realTimeout(fn, 0);
+    try { await expect(fetchGraph(BOX, down)).rejects.toThrow(/עמוס או לא עונה/); } finally { globalThis.setTimeout = realTimeout; }
+    expect(calls).toBe(2);
   });
 });

@@ -2,6 +2,18 @@
 
 export const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
 
+/** קודי תקלה זמניים של Overpass: עומס או שרת שלא ענה */
+export const overpassBusy = (status: number) => status === 429 || status === 502 || status === 503 || status === 504;
+
+/** שולח שאילתה ל-Overpass. על תקלה זמנית מנסה פעם אחת נוספת אחרי המתנה קצרה, ולא יותר, כדי לא להעמיס על השרת. */
+export async function overpassPost(query: string, fetchFn: typeof fetch = fetch, waitMs = 2500): Promise<Response> {
+  const send = () => fetchFn(OVERPASS_URL, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(query) });
+  const res = await send();
+  if (!overpassBusy(res.status)) return res;
+  await new Promise((r) => setTimeout(r, waitMs));
+  return send();
+}
+
 export interface TrailFeature {
   type: 'Feature';
   properties: { name: string; ref: string; color: string; network: string };
@@ -100,15 +112,11 @@ export async function fetchTrails(lat: number[], lon: number[], fetchFn: typeof 
   }
   let res: Response;
   try {
-    res = await fetchFn(OVERPASS_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: 'data=' + encodeURIComponent(overpassQuery(bbox)),
-    });
+    res = await overpassPost(overpassQuery(bbox), fetchFn);
   } catch {
     throw new TrailsError('אין חיבור לשרת Overpass (סימון שבילים). נסה שוב מאוחר יותר.');
   }
-  if (res.status === 429 || res.status === 504) throw new TrailsError('שרת Overpass עמוס כרגע. נסה שוב בעוד כמה דקות.');
+  if (overpassBusy(res.status)) throw new TrailsError('שרת Overpass עמוס כרגע. נסה שוב בעוד כמה דקות.');
   if (!res.ok) throw new TrailsError(`שרת Overpass החזיר שגיאה (HTTP ${res.status}).`);
   let json: any;
   try {

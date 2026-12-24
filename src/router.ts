@@ -1,5 +1,5 @@
 /** ניתוב לאורך שבילים ודרכים: גרף מנתוני OpenStreetMap (Overpass), הצמדת נקודה לשביל הקרוב, ומסלול קצר ביותר. */
-import { OVERPASS_URL } from './trails';
+import { overpassBusy, overpassPost } from './trails';
 
 const R = 6371008.8;
 const RAD = Math.PI / 180;
@@ -203,11 +203,11 @@ export const routingQuery = (b: Bbox) => `[out:json][timeout:25];way[highway~"^(
 export async function fetchGraph(bbox: Bbox, fetchFn: typeof fetch = fetch): Promise<Graph> {
   let res: Response;
   try {
-    res = await fetchFn(OVERPASS_URL, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(routingQuery(bbox)) });
+    res = await overpassPost(routingQuery(bbox), fetchFn);
   } catch {
     throw new RouterError('אין חיבור לשרת Overpass, ולכן אי אפשר להצמיד לשבילים כרגע.');
   }
-  if (res.status === 429 || res.status === 504) throw new RouterError('שרת Overpass עמוס כרגע. נסה שוב בעוד דקה, או עבור לציור חופשי.');
+  if (overpassBusy(res.status)) throw new RouterError('שרת השבילים (Overpass) עמוס או לא עונה כרגע, גם בניסיון שני. זו תקלה זמנית אצלם: לחץ שוב בעוד דקה, או עבור לציור חופשי.');
   if (!res.ok) throw new RouterError(`שרת Overpass החזיר שגיאה (HTTP ${res.status}).`);
   let json: any;
   try { json = await res.json(); } catch { throw new RouterError('התקבלה מ-Overpass תשובה שאינה ניתנת לקריאה.'); }
