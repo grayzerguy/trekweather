@@ -144,7 +144,7 @@ describe('GPS jump detection', () => {
     expect(j.update(fx(31.50002, 35.3, 2)).suspect).toBe(false); // הליכה
     expect(j.update(fx(31.5005, 35.3, 4)).suspect).toBe(false); // כ-27 מ' לשנייה, רכב
     expect(j.update(fx(31.6, 35.3, 904)).suspect).toBe(false); // 11 ק"מ ב-15 דקות
-    expect(j.update(fx(31.6004, 35.3, 905, 150)).suspect).toBe(false); // קריאה לא מדויקת
+    expect(j.update(fx(31.61, 35.3, 905, 150)).suspect).toBe(false); // קריאה לא מדויקת
   });
   it('flags a jump, pauses until the new place is confirmed, then trusts it', () => {
     const j = new JumpDetector();
@@ -165,5 +165,16 @@ describe('GPS jump detection', () => {
     const back = j.update(fx(33.1001, 35.6, 6));
     expect(back.suspect).toBe(false);
     expect(back.jump).toBeNull();
+  });
+  it('does not treat a coarse first fix followed by a real GPS fix as a jump', () => {
+    const j = new JumpDetector();
+    expect(j.update(fx(31.5, 35.3, 0, 1200)).suspect).toBe(false); // מיקום סלולרי גס
+    const r = j.update(fx(31.5055, 35.3, 1, 8)); // כ-600 מ' משם, שנייה אחר כך
+    expect(r.suspect).toBe(false);
+    expect(r.jump).toBeNull();
+    expect(j.update(fx(31.50552, 35.3, 3, 8)).suspect).toBe(false);
+    // קריאה גסה באמצע הליכה לא משנה את נקודת הייחוס
+    expect(j.update(fx(31.52, 35.3, 4, 900)).suspect).toBe(false);
+    expect(j.update(fx(31.50554, 35.3, 6, 8)).suspect).toBe(false);
   });
 });

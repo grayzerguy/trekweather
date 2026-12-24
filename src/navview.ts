@@ -65,6 +65,8 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   let wake: any = null;
   let wakeState: 'on' | 'off' | 'unsupported' = 'wakeLock' in navigator ? 'off' : 'unsupported';
   let audio: AudioContext | null = null;
+  let wakeBusy = false;
+  let watchStartedAt = 0;
   let savedTrack: Track | null = null;
   const fixes: GpsFix[] = [];
   const jumps = new JumpDetector();
@@ -77,7 +79,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   for (const t of await listTracks().catch(() => [] as Track[])) {
     if (t.endedAt != null) continue;
     const last = t.t[t.t.length - 1] ?? t.startedAt;
-    if (!rec && Date.now() - last < 6 * 3600000 && t.tripId === (trip?.id ?? null)) rec = t;
+    if (!rec && Date.now() - last < 6 * 3600000) rec = t;
     else await putTrack({ ...t, endedAt: last }).catch(() => {});
   }
   let recDirty = 0;
@@ -111,18 +113,23 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   set(app, root);
 
   // ---------- צליל ורטט ----------
+  // iOS מאפשר להפעיל צליל רק מתוך מגע של המשתמש (click/touchend), ומשהה אותו אחרי מעבר לרקע:
+  // בכל מגע יוצרים את ההקשר אם חסר, ומחדשים אותו אם אינו פעיל
   const unlockAudio = () => {
-    if (audio || !settings.nav.sound) return;
+    if (!settings.nav.sound) return;
     try {
-      const AC = (window as any).AudioContext ?? (window as any).webkitAudioContext;
-      if (AC) audio = new AC();
+      if (!audio) {
+        const AC = (window as any).AudioContext ?? (window as any).webkitAudioContext;
+        if (AC) audio = new AC();
+      }
+      if (audio && audio.state !== 'running') void audio.resume().catch(() => {});
     } catch { /* אין צליל בדפדפן הזה */ }
   };
-  root.addEventListener('pointerdown', unlockAudio, { passive: true });
+  for (const ev of ['click', 'touchend', 'pointerup']) root.addEventListener(ev, unlockAudio, { passive: true });
   function beep(times: number, hz: number) {
     try { navigator.vibrate?.(times > 1 ? [300, 150, 300, 150, 300] : 200); } catch { /* אין רטט */ }
     if (!audio || !settings.nav.sound) return;
-    if (audio.state === 'suspended') void audio.resume().catch(() => {});
+    if (audio.state !== 'running') void audio.resume().catch(() => {});
     for (let i = 0; i < times; i++) {
       const o = audio.createOscillator(), g = audio.createGain();
       const t0 = audio.currentTime + i * 0.35;
@@ -139,18 +146,30 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   // ---------- מסך דלוק ----------
   async function acquireWake() {
     if (wakeState === 'unsupported' || !settings.nav.keepAwake || document.visibilityState !== 'visible' || watchId == null) return;
+    if (wakeBusy) return;
+    wakeBusy = true;
     try {
-      wake = await (navigator as any).wakeLock.request('screen');
+      const w = await (navigator as any).wakeLock.request('screen');
+      if (disposed || watchId == null) { try { w.release?.(); } catch { /* כבר שוחרר */ } return; }
+      releaseWake();
+      wake = w;
       wakeState = 'on';
-      wake.addEventListener?.('release', () => { wakeState = 'off'; renderDetails(); });
+      w.addEventListener?.('release', () => { if (wake === w) { wakeState = 'off'; render(); } });
     } catch {
       wakeState = 'off';
+    } finally {
+      wakeBusy = false;
     }
-    renderDetails();
+    render();
   }
   const releaseWake = () => { try { wake?.release?.(); } catch { /* כבר שוחרר */ } wake = null; };
-  const onVisible = () => { if (document.visibilityState === 'visible') { void acquireWake(); render(); } };
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') { restartWatch(); void acquireWake(); render(); }
+    else if (rec && recDirty) flushRec();
+  };
+  const onPageHide = () => { if (rec && recDirty) flushRec(); };
   document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('pagehide', onPageHide);
 
   // ---------- מצפן ----------
   const onOrient = (e: any) => {
@@ -191,6 +210,18 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     watchId = null;
     releaseWake();
   }
+  const openWatch = () => { watchStartedAt = Date.now(); return navigator.geolocation.watchPosition(onPosition, (err) => {
+    gpsError = err.code === 1 ? 'אין הרשאת מיקום. אשר לאפליקציה גישה למיקום בהגדרות הטלפון ולחץ שוב על ◎.'
+      : err.code === 3 ? 'לא התקבל מיקום בזמן. נסה במקום פתוח לשמיים.' : 'המיקום אינו זמין כרגע.';
+    if (err.code === 1) stopGps();
+    render();
+  }, { enableHighAccuracy: true, maximumAge: 3000, timeout: 30000 }); };
+  /** אחרי חזרה מרקע iOS עלול להפסיק לשלוח מיקום למעקב הישן: סוגרים ופותחים אותו מחדש */
+  function restartWatch() {
+    if (watchId == null || disposed || !('geolocation' in navigator)) return;
+    try { navigator.geolocation.clearWatch(watchId); } catch { /* כבר נסגר */ }
+    watchId = openWatch();
+  }
   function startGps() {
     gpsError = '';
     if (!('geolocation' in navigator)) {
@@ -198,12 +229,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       return render();
     }
     if (watchId != null) return;
-    watchId = navigator.geolocation.watchPosition(onPosition, (err) => {
-      gpsError = err.code === 1 ? 'אין הרשאת מיקום. אשר לאפליקציה גישה למיקום בהגדרות הטלפון ולחץ שוב על ◎.'
-        : err.code === 3 ? 'לא התקבל מיקום בזמן. נסה במקום פתוח לשמיים.' : 'המיקום אינו זמין כרגע.';
-      if (err.code === 1) stopGps();
-      render();
-    }, { enableHighAccuracy: true, maximumAge: 3000, timeout: 30000 });
+    watchId = openWatch();
     if (!settings.nav.autoGps) { settings.nav.autoGps = true; save(); }
     void acquireWake();
     render();
@@ -346,7 +372,9 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     const jumpText = lastJump && (suspect || now - lastJump.at < 600000)
       ? `${suspect ? 'המיקום קפץ' : `ב-${fmtTime(lastJump.at, trip?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone)} המיקום קפץ`} ${dist(lastJump.distM)} בתוך ${Math.round(lastJump.dtS)} שניות. ייתכן שיבוש GPS: אל תסמוך על הנקודה הכחולה, והשווה לשטח ולמפה.${suspect ? ' ההקלטה והתראת הירידה מהמסלול מושהות.' : ''}`
       : '';
-    const text = jumpText ? jumpText : stale ? `המיקום לא התעדכן כבר ${fmtDuration(now - fix!.at)}. ייתכן שאין קליטת GPS.` : fix && fix.accuracyM > 60 ? `דיוק המיקום נמוך (±${Math.round(fix.accuracyM)} מ׳). התראת ירידה מהמסלול מושהית.` : notice;
+    const wakeFail = settings.nav.keepAwake && watchId != null && wakeState !== 'on' && !wakeBusy && document.visibilityState === 'visible';
+    const text0 = jumpText ? jumpText : stale ? `המיקום לא התעדכן כבר ${fmtDuration(now - fix!.at)}. ייתכן שאין קליטת GPS.` : fix && fix.accuracyM > 60 ? `דיוק המיקום נמוך (±${Math.round(fix.accuracyM)} מ׳). התראת ירידה מהמסלול מושהית.` : notice;
+    const text = text0 || (wakeFail ? 'המסך לא יישאר דלוק: כשהוא ייכבה, המעקב, ההתראות וההקלטה ייעצרו. בטל נעילה אוטומטית בהגדרות הטלפון.' : '');
     noteBox.classList.toggle('hidden', !text);
     noteBox.textContent = text;
   }
@@ -433,7 +461,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
         wakeState === 'unsupported' ? null : toggle('השאר מסך דלוק', settings.nav.keepAwake, (v) => { settings.nav.keepAwake = v; save(); if (v) void acquireWake(); else releaseWake(); })),
       watchId != null ? h('button', { class: 'block', onclick: () => { stopGps(); fix = null; near = null; map?.setPosition(null); map?.setHeading(null); render(); } }, 'הפסק מיקום (חוסך סוללה)') : null,
       h('p', { class: 'muted small' },
-        wakeState === 'on' ? 'המסך נשאר דלוק כל עוד המסך הזה פתוח. ' : wakeState === 'unsupported' ? 'הדפדפן הזה לא מאפשר להשאיר את המסך דלוק; בטל נעילה אוטומטית בהגדרות הטלפון. ' : '',
+        wakeState === 'on' ? 'המסך נשאר דלוק כל עוד המסך הזה פתוח. ' : wakeState === 'unsupported' ? 'הדפדפן הזה לא מאפשר להשאיר את המסך דלוק; בטל נעילה אוטומטית בהגדרות הטלפון. ' : settings.nav.keepAwake && watchId != null ? 'לא הצלחתי להשאיר את המסך דלוק. בטל נעילה אוטומטית בהגדרות הטלפון (תצוגה ובהירות ← נעילה אוטומטית ← אף פעם). ' : '',
         'הניווט, ההתראות וההקלטה פועלים רק כשהאפליקציה פתוחה והמסך דלוק. כשהמסך כבוי אין מעקב ואין התראות. המיקום אינו נשלח לשום מקום. שבילים ונקודות מ-OpenStreetMap אינם מאומתים.'),
       h('a', { class: 'btn block', href: '#/sos', style: 'margin-bottom:8px' }, 'כרטיס חירום'),
       trip ? h('a', { class: 'btn block', href: `#/trip/${trip.id}` }, 'פרטי הטיול, תחזית מלאה ואופליין') : h('div', {}, h('a', { class: 'btn block', href: '#/plan', style: 'margin-bottom:8px' }, 'תכנן מסלול חדש על המפה'), h('a', { class: 'btn block', href: '#/trips' }, 'המסלולים שלי ומפות שמורות')),
@@ -469,7 +497,12 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   map?.setRisk(a?.points ?? null);
   if (rec) map?.setTrack(rec.lat, rec.lon);
   if (settings.nav.autoGps) startGps();
-  const timer = setInterval(render, 15000);
+  const timer = setInterval(() => {
+    // מיקום שלא התעדכן 45 שניות כשהמסך גלוי: פותחים את המעקב מחדש (לכל היותר פעם ב-45 שניות)
+    const now = Date.now();
+    if (watchId != null && document.visibilityState === 'visible' && now - watchStartedAt > 45000 && now - (fix?.at ?? 0) > 45000) restartWatch();
+    render();
+  }, 15000);
   const onResize = () => map?.resize();
   window.addEventListener('resize', onResize);
 
@@ -483,6 +516,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     window.removeEventListener('deviceorientationabsolute', onOrient as EventListener);
     window.removeEventListener('deviceorientation', onOrient as EventListener);
     document.removeEventListener('visibilitychange', onVisible);
+    window.removeEventListener('pagehide', onPageHide);
     document.documentElement.classList.remove('navmode');
     void audio?.close().catch(() => {});
     map?.destroy();

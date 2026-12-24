@@ -109,6 +109,7 @@ export interface GpsFix {
 export const JUMP_MIN_M = 300;
 export const JUMP_MAX_SPEED_MS = 45; // כ-160 קמ"ש: נסיעה ברכב לא מפעילה אזהרה
 export const JUMP_CONFIRM_FIXES = 5;
+export const JUMP_MAX_ACCURACY_M = 100;
 
 export interface JumpResult {
   /** הקריאה הנוכחית חשודה: אין להקליט אותה ואין להסיק ממנה ירידה מהמסלול */
@@ -133,6 +134,8 @@ export class JumpDetector {
     return d > JUMP_MIN_M && d / dtS > JUMP_MAX_SPEED_MS ? { distM: raw, dtS } : null;
   }
   update(f: GpsFix): JumpResult {
+    // קריאה גסה (למשל מאנטנה סלולרית, לפני שה-GPS ננעל) אינה ראיה לכלום: לא משווים אליה ולא ממנה
+    if (!(f.accuracyM <= JUMP_MAX_ACCURACY_M)) return { suspect: this.pending != null, jump: null };
     if (!this.last) { this.last = f; return { suspect: false, jump: null }; }
     if (!this.pending) {
       const j = JumpDetector.jumped(this.last, f);
