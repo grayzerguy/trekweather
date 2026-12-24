@@ -86,6 +86,19 @@ async function gunzipJson(res: Response): Promise<any> {
 
 let index: Promise<PlaceIndex> | null = null;
 
+export const mergeIndexes = (list: PlaceIndex[]): PlaceIndex => ({ items: list.flatMap((i) => i.items), keys: list.flatMap((i) => i.keys) });
+
+/** אינדקס של אזור נוסף, רק מהעותק שנשמר בטלפון בזמן הורדת האזור. null אם אין. */
+export async function loadSavedPlaces(url: string): Promise<PlaceIndex | null> {
+  const res = await (await mapCache())?.match(url);
+  if (!res) return null;
+  try {
+    return parsePlaces(await gunzipJson(res));
+  } catch {
+    return null;
+  }
+}
+
 /** האינדקס: מהעותק השמור בטלפון, ואם אין, מהשרת (פעם אחת) */
 export function loadPlaces(baseUrl: string, fetchFn: typeof fetch = fetch): Promise<PlaceIndex> {
   index ??= (async () => {

@@ -63,6 +63,7 @@ export const deleteTrack = (id: string) => tx('tracks', 'readwrite', (s) => s.de
 
 export const getRegion = (region: string) => tx<RegionState | undefined>('kv', 'readonly', (s) => s.get('region:' + region));
 export const putRegion = (state: RegionState) => tx('kv', 'readwrite', (s) => s.put(state, 'region:' + state.region));
+export const listRegions = () => tx<RegionState[]>('kv', 'readonly', (s) => s.getAll(IDBKeyRange.bound('region:', 'region:\uffff')));
 export const deleteRegion = (region: string) => tx('kv', 'readwrite', (s) => s.delete('region:' + region));
 
 /** חלקי המפה האזורית ב-IndexedDB */

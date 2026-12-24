@@ -11,6 +11,8 @@ import { DEFAULT_SETTINGS, modelLabel, THRESHOLD_INFO, type Settings, type Thres
 import { deleteTrack, listTracks, chunkStore, deleteRegion, getRegion, putRegion, deletePack, deleteTrails, deleteTrip, exportBackup, getPack, getTrails, getTrip, importBackup, listPacks, listTrips, loadSettings, putPack, putTrails, putTrip, saveSettings } from './store';
 import { downloadPack, downloadStyleAssets, packBytes, packTotals, PackError, removePackFiles, type Pack } from './offline';
 import { downloadRegion, fetchManifest, regionBytesDone, regionComplete, RegionError, routeInRegion, type RegionManifest, type RegionState } from './region';
+import { regionsBase } from './regions';
+import { regionsSection } from './regionsui';
 import { REGION, REGION_BOUNDS, regionBaseUrl } from './regionmap';
 import { fetchTrails, TrailsError } from './trails';
 import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
@@ -987,11 +989,15 @@ async function viewMaps() {
   if (import.meta.env.PROD && navigator.onLine !== false) {
     fetchManifest(regionBaseUrl()).then((m) => { manifest = m; renderRegion(); }).catch((e) => { if (!regionState) { regionMsg = (e as Error).message; renderRegion(); } });
   }
-  cleanup = () => regionAbort?.abort();
+  // מפות נוספות (חו"ל): רדום עד שתוגדר כתובת קטלוג
+  const extraBase = regionsBase();
+  const extra = extraBase ? regionsSection(extraBase) : null;
+  cleanup = () => { regionAbort?.abort(); extra?.dispose(); };
 
   set(app,
     topBar('מפות שמורות', true),
     regionBox,
+    extra?.el ?? null,
     h('h2', {}, 'מפות לפי מסלול'),
     h('p', { class: 'muted' }, 'מחוץ לישראל, ולתבליט וקווי גובה, המפה נשמרת לכל מסלול בנפרד מתוך מסך המסלול ("הכן לאופליין"). כאן אפשר לפתוח, לשנות שם ולמחוק.'),
     packs.length === 0 ? h('p', {}, 'עדיין לא נשמרה מפה למסלול.') : null,

@@ -10,7 +10,7 @@ import { indexAtDistance } from './geo';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import { cachedFetch, freshJson } from './mapcache';
 import { DEM_MAXZOOM, DEM_MINZOOM, DEM_TILES, MAP_MINZOOM, STYLE_URL } from './offline';
-import { hasLocalBase, openRegion, REGION_BOUNDS, regionBaseTile, regionTrailTile } from './regionmap';
+import { extraRegionIds, hasLocalBase, openRegion, REGION_BOUNDS, regionBaseTile, regionTrailTile } from './regionmap';
 
 // ה-worker של MapLibre נארז כקובץ של האפליקציה עצמה, כך שאין טעינת קוד משרת חיצוני
 maplibregl.setWorkerUrl(new URL(workerUrl, location.href).href);
@@ -180,7 +180,7 @@ async function buildStyle(): Promise<{ style: any; fromCache: boolean }> {
 
   // שבילים מסומנים ונקודות עניין מהמפה האזורית (mapbuild/TrekTrails.java)
   style.sources.hike = {
-    type: 'vector', tiles: ['twhike://{z}/{x}/{y}'], minzoom: 7, maxzoom: 14, bounds: REGION_BOUNDS,
+    type: 'vector', tiles: ['twhike://{z}/{x}/{y}'], minzoom: 7, maxzoom: 14, ...(extraRegionIds().length ? {} : { bounds: REGION_BOUNDS }),
   };
   const poiColor = ['match', ['get', 'kind'], ['spring', 'water', 'waterfall'], '#0b6fd6', ['peak', 'saddle'], '#6b4423', ['camp', 'picnic', 'hut', 'shelter'], '#1b7f3b', 'viewpoint', '#b3261e', 'parking', '#1e63d0', '#555555'];
   const isMil = ['==', ['get', 'kind'], 'military'];

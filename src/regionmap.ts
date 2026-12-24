@@ -1,7 +1,8 @@
 /** חיבור המפה האזורית למפה: פתיחת הקבצים השמורים (או שכבת השבילים מרחוק) והגשת אריחים מהם */
 import { FetchSource, PMTiles } from 'pmtiles';
 import { ChunkSource, fileComplete, tileInBounds, type RegionState } from './region';
-import { chunkStore, getRegion } from './store';
+import { regionsBase } from './regions';
+import { chunkStore, getRegion, listRegions } from './store';
 
 export const REGION = 'israel';
 /** גבולות קובץ ישראל, לשימוש לפני שהקובץ ירד (שכבת השבילים נקראת אז ישירות מהשרת) */
@@ -12,6 +13,11 @@ let state: RegionState | null = null;
 let base: PMTiles | null = null;
 let trails: PMTiles | null = null;
 let trailsRemote = false;
+
+/** אזורים נוספים שירדו לטלפון (חו"ל). ריק כל עוד התכונה כבויה. */
+interface Extra { id: string; bounds: [number, number, number, number]; base: PMTiles | null; trails: PMTiles | null }
+let extras: Extra[] = [];
+export const extraRegionIds = () => extras.map((e) => e.id);
 
 /** טוען מחדש את מצב המפה האזורית. נקרא בפתיחת מפה ואחרי הורדה או מחיקה. */
 export async function openRegion(): Promise<RegionState | null> {
@@ -27,6 +33,15 @@ export async function openRegion(): Promise<RegionState | null> {
   } else {
     trails = null;
   }
+  extras = [];
+  if (regionsBase()) {
+    for (const st of await listRegions().catch(() => [] as RegionState[])) {
+      if (st.region === REGION || !st.bounds) continue;
+      const b = fileComplete(st.files.base) ? new PMTiles(new ChunkSource(chunkStore, st.region, 'base', st.files.base!.bytes)) : null;
+      const t = fileComplete(st.files.trails) ? new PMTiles(new ChunkSource(chunkStore, st.region, 'trails', st.files.trails!.bytes)) : null;
+      if (b || t) extras.push({ id: st.region, bounds: st.bounds, base: b, trails: t });
+    }
+  }
   return state;
 }
 
@@ -34,25 +49,40 @@ export const regionState = () => state;
 export const regionBounds = (): [number, number, number, number] => state?.bounds ?? REGION_BOUNDS;
 export const hasLocalBase = () => !!base;
 
+async function extraTile(kind: 'base' | 'trails', z: number, x: number, y: number, signal?: AbortSignal): Promise<ArrayBuffer | null> {
+  for (const e of extras) {
+    const src = e[kind];
+    if (!src || !tileInBounds(e.bounds, z, x, y)) continue;
+    const t = await src.getZxy(z, x, y, signal);
+    if (t) return t.data;
+  }
+  return null;
+}
+
 const EMPTY = new ArrayBuffer(0);
 
 /** אריח ממפת הבסיס האזורית, או null אם האזור לא ירד או שהאריח מחוץ לו */
 export async function regionBaseTile(z: number, x: number, y: number, signal?: AbortSignal): Promise<ArrayBuffer | null> {
-  if (!base || z > 14 || !tileInBounds(regionBounds(), z, x, y)) return null;
-  // רמות הזום הנמוכות בקובץ מכילות רק את ישראל; שם עדיף אריח עולמי מהרשת אם יש
+  if (z > 14) return null;
+  // רמות הזום הנמוכות בקבצים מכילות רק את האזור עצמו; שם עדיף אריח עולמי מהרשת אם יש
   if (z < 7 && navigator.onLine !== false) return null;
+  if (!base || !tileInBounds(regionBounds(), z, x, y)) return extras.length ? extraTile('base', z, x, y, signal) : null;
   const t = await base.getZxy(z, x, y, signal);
-  return t ? t.data : z >= 7 ? EMPTY : null;
+  if (t) return t.data;
+  // תיבות חוסמות של אזורים שכנים יכולות לחפוף; אריח שחסר כאן עשוי להיות באזור אחר
+  const other = extras.length ? await extraTile('base', z, x, y, signal) : null;
+  return other ?? (z >= 7 ? EMPTY : null);
 }
 
 /** אריח משכבת השבילים והנקודות. ריק כשאין נתונים, כדי שהמפה לא תדווח על תקלה. */
 export async function regionTrailTile(z: number, x: number, y: number, signal?: AbortSignal): Promise<ArrayBuffer> {
-  if (!trails || !tileInBounds(regionBounds(), z, x, y)) return EMPTY;
-  if (trailsRemote && navigator.onLine === false) return EMPTY;
+  if (!trails || !tileInBounds(regionBounds(), z, x, y)) return (extras.length ? await extraTile('trails', z, x, y, signal) : null) ?? EMPTY;
+  const fallback = async () => (extras.length ? await extraTile('trails', z, x, y, signal) : null) ?? EMPTY;
+  if (trailsRemote && navigator.onLine === false) return fallback();
   try {
-    return (await trails.getZxy(z, x, y, signal))?.data ?? EMPTY;
+    return (await trails.getZxy(z, x, y, signal))?.data ?? (await fallback());
   } catch (e) {
-    if (trailsRemote) return EMPTY;
+    if (trailsRemote) return fallback();
     throw e;
   }
 }
