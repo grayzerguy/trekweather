@@ -162,6 +162,12 @@ html.navmode footer { display: none; }
 .needle i { width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 11px solid var(--l3); margin-bottom: 1px; }
 .fab.compass.on .needle i { border-bottom-color: #fff; }
 
+.plan-sheet { padding-top: 10px; gap: 8px; overflow-y: auto; }
+.plan-modes, .plan-actions, .plan-save { display: flex; gap: 8px; }
+.plan-modes button, .plan-actions button { flex: 1; padding-inline: 6px; }
+.plan-save input { flex: 1; min-width: 0; }
+.plan-sheet p.small { margin: 0; }
+@media (min-width: 800px) { .plan-sheet { inset-inline: auto 12px; bottom: 12px; width: 400px; border-radius: 16px; border: 1px solid var(--line); } }
 table.plain { width: 100%; border-collapse: collapse; margin: 6px 0; }
 table.plain td { padding: 6px 4px; border-bottom: 1px solid var(--border, #d0d5dd); vertical-align: top; }
 ul.gear { padding-inline-start: 20px; margin: 6px 0; }

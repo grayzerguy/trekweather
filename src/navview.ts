@@ -420,7 +420,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       h('p', { class: 'muted small' },
         wakeState === 'on' ? 'המסך נשאר דלוק כל עוד המסך הזה פתוח. ' : wakeState === 'unsupported' ? 'הדפדפן הזה לא מאפשר להשאיר את המסך דלוק; בטל נעילה אוטומטית בהגדרות הטלפון. ' : '',
         'הניווט, ההתראות וההקלטה פועלים רק כשהאפליקציה פתוחה והמסך דלוק. כשהמסך כבוי אין מעקב ואין התראות. המיקום אינו נשלח לשום מקום. שבילים ונקודות מ-OpenStreetMap אינם מאומתים.'),
-      trip ? h('a', { class: 'btn block', href: `#/trip/${trip.id}` }, 'פרטי הטיול, תחזית מלאה ואופליין') : h('a', { class: 'btn block', href: '#/trips' }, 'המסלולים שלי ומפות שמורות'),
+      trip ? h('a', { class: 'btn block', href: `#/trip/${trip.id}` }, 'פרטי הטיול, תחזית מלאה ואופליין') : h('div', {}, h('a', { class: 'btn block', href: '#/plan', style: 'margin-bottom:8px' }, 'תכנן מסלול חדש על המפה'), h('a', { class: 'btn block', href: '#/trips' }, 'המסלולים שלי ומפות שמורות')),
     );
     set(details, ...parts);
     if (trip && d) {

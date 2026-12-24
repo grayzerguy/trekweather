@@ -28,7 +28,7 @@ import { newPlanState, renderPlanning } from './planui';
 import { snapshot } from './planning';
 import { fetchAir } from './airq';
 
-const VERSION = '0.7.0 (תכנון)';
+const VERSION = '0.8.0 (תכנון מסלול)';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -138,6 +138,7 @@ async function viewHome() {
     msg,
     h('a', { class: 'btn block', href: '#/', style: 'margin-bottom:10px' }, 'מפה וניווט חופשי'),
     h('button', { class: 'primary block', onclick: () => fileInput.click() }, 'טען מסלול GPX'),
+    h('a', { class: 'btn block', href: '#/plan', style: 'margin-top:10px' }, 'תכנן מסלול חדש על המפה'),
     fileInput,
     h('p', { class: 'muted', style: 'margin-top:8px' }, 'המסלול נשמר רק בטלפון הזה. לצורך התחזית והמפה נשלחות נקודות לאורך המסלול ל-Open-Meteo ולשרת המפות.'),
     h('h2', { style: 'margin-top:16px' }, 'הטיולים שלי'),
@@ -1117,6 +1118,13 @@ async function route() {
     else if (hash === '#/settings') await viewSettings();
     else if (hash === '#/maps') await viewMaps();
     else if (hash === '#/trips') await viewHome();
+    else if (hash === '#/plan') {
+      const { viewPlan } = await import('./planview');
+      const seq = ++navSeq;
+      const dispose = await viewPlan({ app, settings });
+      if (seq === navSeq && location.hash === hash) cleanup = dispose;
+      else dispose();
+    }
     else {
       // המסך הראשי הוא המפה: ניווט לאורך מסלול, או מפה חופשית
       const { viewNav } = await import('./navview');

@@ -84,6 +84,10 @@ export interface RouteMap {
   setBearing(deg: number): void;
   /** המסלול שהוקלט בהליכה */
   setTrack(lat: number[], lon: number[]): void;
+  /** טיוטת מסלול בתכנון: הקו ונקודות העיגון, [lon, lat] */
+  setDraft(line: [number, number][], anchors: [number, number][]): void;
+  /** נקרא בלחיצה על המפה (לא בגרירה) */
+  onClick(cb: (lat: number, lon: number) => void): void;
   /** נקרא כשהמשתמש מזיז את המפה בעצמו */
   onUserMove(cb: () => void): void;
   /** נקרא כשסיבוב המפה משתנה, עם הכיוון שבראש המסך במעלות */
@@ -315,6 +319,11 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     if (position && heading != null) arrow.setLngLat([position.lon, position.lat]).setRotation(heading).addTo(map);
     else arrow.remove();
   };
+  let draftLine: [number, number][] = [], draftPts: [number, number][] = [];
+  const applyDraft = () => src('draft')?.setData({ type: 'FeatureCollection', features: [
+    ...(draftLine.length > 1 ? [{ type: 'Feature', properties: { k: 'line' }, geometry: { type: 'LineString', coordinates: draftLine } }] : []),
+    ...draftPts.map((c, i) => ({ type: 'Feature', properties: { k: i === 0 ? 'start' : 'pt' }, geometry: { type: 'Point', coordinates: c } })),
+  ] } as any);
   const applyTrack = () => src('rec')?.setData(track.length > 1 ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: track } } as any : empty);
 
   map.on('load', () => {
@@ -356,6 +365,11 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     map.addLayer({ id: 'me-acc', type: 'fill', source: 'me', filter: ['==', ['get', 'kind'], 'acc'], paint: { 'fill-color': '#0a84ff', 'fill-opacity': 0.15 } });
     map.addLayer({ id: 'me-link', type: 'line', source: 'me', filter: ['==', ['get', 'kind'], 'link'], paint: { 'line-color': '#0a84ff', 'line-width': 2, 'line-dasharray': [1, 1.5] } });
     map.addLayer({ id: 'me-dot', type: 'circle', source: 'me', filter: ['==', ['get', 'kind'], 'me'], paint: { 'circle-radius': 8, 'circle-color': '#0a84ff', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } });
+    map.addSource('draft', { type: 'geojson', data: empty });
+    map.addLayer({ id: 'draft-casing', type: 'line', source: 'draft', filter: ['==', ['get', 'k'], 'line'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 7, 'line-opacity': 0.8 } });
+    map.addLayer({ id: 'draft-line', type: 'line', source: 'draft', filter: ['==', ['get', 'k'], 'line'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#6a3df0', 'line-width': 4 } });
+    map.addLayer({ id: 'draft-pts', type: 'circle', source: 'draft', filter: ['!=', ['get', 'k'], 'line'], paint: { 'circle-radius': ['match', ['get', 'k'], 'start', 8, 6], 'circle-color': ['match', ['get', 'k'], 'start', '#1b7f3b', '#ffffff'], 'circle-stroke-color': ['match', ['get', 'k'], 'start', '#ffffff', '#6a3df0'], 'circle-stroke-width': 3 } });
+    applyDraft();
     applyRisk(pending);
     applyTrails();
     applyLayers();
@@ -411,6 +425,13 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     setTrack(lat, lon) {
       track = lat.map((v, i) => [lon[i], v] as [number, number]);
       if (loaded) applyTrack();
+    },
+    setDraft(line, anchors) {
+      draftLine = line; draftPts = anchors;
+      if (loaded) applyDraft();
+    },
+    onClick(cb) {
+      map.on('click', (e) => cb(e.lngLat.lat, e.lngLat.lng));
     },
     onUserMove(cb) {
       userMove = cb;
