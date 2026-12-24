@@ -72,6 +72,9 @@ export interface Position {
   onRoute?: { lat: number; lon: number } | null;
 }
 
+/** שכבת רדאר או עננים: רשימת תמונות, איזו מוצגת, והאם לטעון את כולן מראש להנפשה */
+export interface RadarView { frames: string[]; index: number; preload: boolean; maxzoom: number; coverage: string | null; opacity: number }
+
 export interface RouteMap {
   setRisk(points: PointAssessment[] | null): void;
   setCursor(distM: number | null): void;
@@ -87,7 +90,7 @@ export interface RouteMap {
   /** מרכז התצוגה הנוכחית: [lat, lon] */
   center(): [number, number];
   /** שכבת רדאר גשם. null מסיר אותה. */
-  setRadar(r: { tiles: string; maxzoom: number; coverage: string | null } | null): void;
+  setRadar(r: RadarView | null): void;
   /** טיוטת מסלול בתכנון: הקו ונקודות העיגון, [lon, lat] */
   setDraft(line: [number, number][], anchors: [number, number][]): void;
   /** נקרא בלחיצה על המפה (לא בגרירה) */
@@ -323,23 +326,34 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     if (position && heading != null) arrow.setLngLat([position.lon, position.lat]).setRotation(heading).addTo(map);
     else arrow.remove();
   };
-  let radar: { tiles: string; maxzoom: number; coverage: string | null } | null = null;
+  let radar: RadarView | null = null;
   let radarSeq = 0;
-  let radarIds: string[] = [];
+  let radarKey = '';
+  let radarCov: string | null = null;
+  const radarLayers = new Map<string, string>(); // כתובת אריחים -> מזהה שכבה
+  const dropRadar = (id: string) => { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); };
   const applyRadar = () => {
-    for (const id of radarIds) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); }
-    radarIds = [];
+    const key = radar ? `${radar.maxzoom}|${radar.frames.join('|')}` : '';
+    if (key !== radarKey) { for (const id of radarLayers.values()) dropRadar(id); radarLayers.clear(); radarKey = key; }
+    if (radarCov && radarCov !== radar?.coverage) { dropRadar('radar-cov'); radarCov = null; }
     if (!radar) return;
     // מתחת לשבילים ולכיתוב, מעל הרקע והתבליט
     const before = ['hike-trail-case', 'trails-case'].find((id) => map.getLayer(id)) ?? map.getStyle().layers?.find((l) => l.type === 'symbol')?.id;
-    const add = (kind: string, url: string, opacity: number) => {
-      const id = `radar-${kind}-${++radarSeq}`;
-      map.addSource(id, { type: 'raster', tiles: [url], tileSize: 256, maxzoom: radar!.maxzoom, attribution: '' });
-      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': opacity, 'raster-fade-duration': 0 } }, before);
-      radarIds.push(id);
-    };
-    if (radar.coverage) add('cov', radar.coverage, 0.35);
-    add('img', radar.tiles, 0.75);
+    if (radar.coverage && !radarCov) {
+      map.addSource('radar-cov', { type: 'raster', tiles: [radar.coverage], tileSize: 256, maxzoom: 7 });
+      map.addLayer({ id: 'radar-cov', type: 'raster', source: 'radar-cov', paint: { 'raster-opacity': 0.35 } }, before);
+      radarCov = radar.coverage;
+    }
+    // בהנפשה כל התמונות נטענות מראש כשכבות שקופות, כדי שהמעבר ביניהן יהיה חלק
+    radar.frames.forEach((url, i) => {
+      if (i !== radar!.index && !radar!.preload) return;
+      if (radarLayers.has(url)) return;
+      const id = `radar-img-${++radarSeq}`;
+      map.addSource(id, { type: 'raster', tiles: [url], tileSize: 256, maxzoom: radar!.maxzoom });
+      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': 0, 'raster-fade-duration': 0 } }, before);
+      radarLayers.set(url, id);
+    });
+    for (const [url, id] of radarLayers) map.setPaintProperty(id, 'raster-opacity', url === radar.frames[radar.index] ? radar.opacity : 0);
   };
   let draftLine: [number, number][] = [], draftPts: [number, number][] = [];
   const applyDraft = () => src('draft')?.setData({ type: 'FeatureCollection', features: [

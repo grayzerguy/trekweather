@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { probeUrl, rainFraction, tileAt } from '../src/radar';
+import { probeUrl, rainFraction, tileAt, cloudUrl, dirName, parseWind } from '../src/radar';
 import { coverageUrl, isStale, loadRadar, parseIndex, RadarError, tileUrl } from '../src/radar';
 
 const NOW = 1798120500000;
@@ -26,6 +26,17 @@ describe('רדאר', () => {
     expect(probeUrl(d, d.frames[2], 31.5, 35)).toMatch(/\/256\/7\/76\/52\/2\/1_1\.png$/);
     expect(rainFraction(new Uint8Array([0, 0, 0, 0, 9, 9, 9, 255, 0, 0, 0, 0, 0, 0, 0, 0]))).toBe(0.25);
     expect(rainFraction(new Uint8Array(16))).toBe(0);
+  });
+  it('תמונות לוויין של עננים, וכיוון הרוח', () => {
+    const d = parseIndex({ ...lw(), satellite: { infrared: [{ time: NOW / 1000 - 7200, path: '/v2/satellite/1798113300' }, { time: NOW / 1000 - 3600, path: '/v2/satellite/1798116900' }, { time: 5, path: '/evil' }] } }, 'librewxr', NOW);
+    expect(d.clouds.length).toBe(2);
+    expect(cloudUrl(d, d.clouds[1])).toBe('https://api.librewxr.net/v2/satellite/1798116900/256/{z}/{x}/{y}/0/0_0.png');
+    expect(parseIndex(lw(), 'librewxr', NOW).clouds).toEqual([]);
+    expect([0, 44, 90, 200, 270, 350].map(dirName)).toEqual(['צפון', 'צפון-מזרח', 'מזרח', 'דרום', 'מערב', 'צפון']);
+    const w = parseWind({ hourly: { time: [NOW / 1000 - 1800, NOW / 1000 + 1800 - 60], wind_speed_10m: [10, 12], wind_direction_10m: [300, 310], wind_speed_700hPa: [40, 45], wind_direction_700hPa: [260, 270] } }, NOW);
+    expect(w.aloft).toEqual({ speed: 45, from: 270 });
+    expect(w.surface).toEqual({ speed: 12, from: 310 });
+    expect(parseWind({ hourly: { time: [NOW / 1000], wind_speed_10m: [5], wind_direction_10m: [90] } }, NOW).aloft).toBeNull();
   });
   it('שרת אריחים לא צפוי, נתיב חשוד או מבנה שגוי נדחים', () => {
     expect(() => parseIndex({ ...lw(), host: 'https://evil.example' }, 'librewxr', NOW)).toThrow(RadarError);

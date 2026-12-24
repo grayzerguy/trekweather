@@ -1,22 +1,30 @@
-/** בקר רדאר גשם: הפעלה, שעת הצילום, מעבר בין תמונות, כיסוי ומקור */
+/** בקר רדאר גשם ועננים: הפעלה, שעת הצילום, הנפשה, כיוון הרוח, כיסוי ומקור */
 import { h, set } from './dom';
-import { probeUrl, rainFraction } from './radar';
-import { coverageUrl, isStale, loadRadar, PROVIDERS, RadarError, tileUrl, type ProviderId, type RadarData } from './radar';
+import { CLOUD_MAXZOOM, CLOUD_STALE_MS, cloudUrl, coverageUrl, dirName, loadRadar, parseWind, probeUrl, PROVIDERS, RADAR_STALE_MS, RadarError, rainFraction, tileUrl, windUrl, type Frame, type ProviderId, type RadarData, type SteeringWind } from './radar';
+import { windyUrl } from './share';
 import type { RouteMap } from './map';
 
 export interface RadarCtl { el: HTMLElement; dispose(): void }
 
 const clock = (t: number, tz: string) => new Intl.DateTimeFormat('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(t);
+const FRAME_MS = 700, MAX_LOOPS = 3;
 
 export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { get(): string; set(v: string): void }): RadarCtl {
   const el = h('div', { class: 'radar' });
   let on = false, busy = false, data: RadarData | null = null, idx = 0, cov = false, err = '';
+  let mode: 'rain' | 'clouds' = 'rain';
   let timer: number | null = null;
+  let anim: number | null = null, loops = 0;
+  let wind: SteeringWind | null = null, windErr = '', windAt: [number, number] | null = null;
   /** האם יש גשם בתמונה באזור המפה: null = לא נבדק או נכשל */
   let rain: { key: string; frac: number | null } | null = null;
+
+  const frames = (): Frame[] => (!data ? [] : mode === 'rain' ? data.frames : data.clouds);
+  const lastIdx = () => (mode === 'rain' ? data!.latest : frames().length - 1);
+
   async function probe() {
     const map = getMap();
-    if (!on || !data || !map) return;
+    if (!on || !data || !map || mode !== 'rain' || anim != null) return;
     const [lat, lon] = map.center();
     const url = probeUrl(data, data.frames[idx], lat, lon);
     if (rain?.key === url) return;
@@ -34,76 +42,143 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
     } catch { /* בלי בדיקה: לא מוצגת שורת מצב */ }
   }
 
+  /** רוח בגובה העננים במרכז המפה. בקשה אחת קטנה, ורק כשהמרכז זז יותר מכ-50 ק"מ. */
+  async function loadWind() {
+    const map = getMap();
+    if (!map) return;
+    const [lat, lon] = map.center();
+    if (windAt && Math.abs(windAt[0] - lat) < 0.5 && Math.abs(windAt[1] - lon) < 0.5 && wind && Date.now() - wind.at < 2 * 3600000) return;
+    windAt = [lat, lon]; windErr = '';
+    try {
+      const res = await fetch(windUrl(lat, lon));
+      if (!res.ok) throw new Error(res.status === 429 ? 'מכסת הקריאות ל-Open-Meteo מוצתה' : `HTTP ${res.status}`);
+      wind = parseWind(await res.json(), Date.now());
+    } catch (e) {
+      wind = null; windErr = `כיוון הרוח לא נטען (${(e as Error).message || 'אין חיבור'}).`;
+    }
+    render();
+  }
+
   const apply = () => {
     const map = getMap();
     if (!map) return;
-    if (!on || !data) return map.setRadar(null);
+    const fr = frames();
+    if (!on || !data || fr.length === 0) return map.setRadar(null);
     const p = PROVIDERS[data.provider];
-    map.setRadar({ tiles: tileUrl(data, data.frames[idx]), maxzoom: p.maxzoom, coverage: cov ? coverageUrl(data.provider) : null });
+    map.setRadar(mode === 'rain'
+      ? { frames: fr.map((f) => tileUrl(data!, f)), index: idx, preload: anim != null, maxzoom: p.maxzoom, coverage: cov ? coverageUrl(data.provider) : null, opacity: 0.75 }
+      : { frames: fr.map((f) => cloudUrl(data!, f)), index: idx, preload: anim != null, maxzoom: CLOUD_MAXZOOM, coverage: null, opacity: 0.6 });
     void probe();
   };
   const order = (): ProviderId[] => (pref.get() === 'rainviewer' ? ['rainviewer'] : pref.get() === 'librewxr' ? ['librewxr'] : ['librewxr', 'rainviewer']);
 
+  function stop() { if (anim != null) { clearInterval(anim); anim = null; } }
+  function play() {
+    const n = frames().length;
+    if (n < 2) return;
+    stop(); loops = 0;
+    idx = Math.max(0, lastIdx() - 11); // עד שעתיים אחורה ברדאר; כל התמונות בעננים
+    anim = window.setInterval(() => {
+      if (document.hidden) return;
+      if (idx >= n - 1) {
+        if (++loops >= MAX_LOOPS) { stop(); idx = lastIdx(); apply(); return render(); }
+        idx = Math.max(0, lastIdx() - 11);
+      } else idx++;
+      apply(); render();
+    }, FRAME_MS);
+    apply(); render();
+  }
+
   async function load() {
     if (busy) return;
+    stop();
     busy = true; err = ''; render();
     try {
-      if (navigator.onLine === false) throw new RadarError('אין רשת. רדאר אינו נשמר לאופליין.');
+      if (navigator.onLine === false) throw new RadarError('אין רשת. רדאר ותמונות עננים אינם נשמרים לאופליין.');
       data = await loadRadar(order());
-      idx = data.latest;
+      if (mode === 'clouds' && data.clouds.length === 0) mode = 'rain';
+      idx = lastIdx();
     } catch (e) {
       data = null;
-      err = (e instanceof RadarError ? e.message : 'טעינת הרדאר נכשלה: ' + (e as Error).message) + ' אין תמונת רדאר להציג, וזה אינו אומר שאין גשם.';
+      err = (e instanceof RadarError ? e.message : 'טעינת הרדאר נכשלה: ' + (e as Error).message) + ' אין תמונה להציג, וזה אינו אומר שאין גשם.';
     }
     busy = false; apply(); render();
+    if (data) void loadWind();
   }
 
   function toggle(v: boolean) {
     on = v;
     if (timer != null) { clearInterval(timer); timer = null; }
+    stop();
     if (on) {
       void load();
-      // תמונה חדשה כל 10 דקות; מרעננים רק כשהמסך גלוי ורק אם המשתמש צופה בתמונה האחרונה
-      timer = window.setInterval(() => { if (!document.hidden && data && idx === data.latest) void load(); }, 10 * 60000);
+      // תמונה חדשה כל 10 דקות; מרעננים רק כשהמסך גלוי, בלי הנפשה, ורק אם המשתמש צופה בתמונה האחרונה
+      timer = window.setInterval(() => { if (!document.hidden && anim == null && data && idx === lastIdx()) void load(); }, 10 * 60000);
     } else { data = null; err = ''; apply(); render(); }
+  }
+
+  function windLine(): HTMLElement | null {
+    if (windErr) return h('div', { class: 'muted small' }, windErr);
+    if (!wind) return null;
+    const one = (label: string, w: { speed: number; from: number }) => h('div', { class: 'wind-row' },
+      h('span', { class: 'wind-arrow', style: `transform: rotate(${Math.round(w.from + 180)}deg)`, 'aria-hidden': 'true' }, '↑'),
+      h('span', {}, h('b', {}, label), ` ${Math.round(w.speed)} קמ"ש מ${dirName(w.from)}, נושבת ל${dirName(w.from + 180)}.`));
+    const map = getMap();
+    const c = map ? map.center() : windAt;
+    return h('div', { class: 'wind-box' },
+      wind.aloft ? one('רוח בגובה העננים (כ-3 ק"מ):', wind.aloft) : h('div', { class: 'muted small' }, 'אין נתון לרוח בגובה העננים בנקודה הזו.'),
+      wind.surface ? one('רוח בקרקע:', wind.surface) : null,
+      h('div', { class: 'muted small' }, 'החץ מראה לאן הרוח נושבת כשהצפון למעלה במפה. עננים וגשם נעים בערך עם הרוח שבגובהם, לא עם הרוח בקרקע; זו הערכה, ועננים בגבהים אחרים נעים אחרת. מקור: Open-Meteo, במרכז המפה. ',
+        c ? h('a', { href: windyUrl(c[0], c[1]), target: '_blank', rel: 'noopener' }, 'מפת רוחות מונפשת ב-Windy.com') : null));
   }
 
   function render() {
     const sw = h('input', { type: 'checkbox' }) as HTMLInputElement;
     sw.checked = on;
     sw.addEventListener('change', () => toggle(sw.checked));
-    const head = h('div', { class: 'toggles' }, h('label', {}, sw, h('b', {}, 'רדאר גשם')));
+    const head = h('div', { class: 'toggles' }, h('label', {}, sw, h('b', {}, 'רדאר גשם ועננים')));
     if (!on) return set(el, head);
-    if (busy && !data) return set(el, head, h('span', { class: 'muted small' }, 'טוען רדאר…'));
+    if (busy && !data) return set(el, head, h('span', { class: 'muted small' }, 'טוען…'));
     if (!data) return set(el, head, h('div', { class: 'err', role: 'alert' }, err), h('button', { class: 'small', onclick: () => void load() }, 'נסה שוב'));
     const p = PROVIDERS[data.provider];
-    const f = data.frames[idx], last = data.frames[data.latest];
+    const fr = frames();
+    const f = fr[idx], last = fr[lastIdx()];
     const now = Date.now();
     const ageMin = Math.round((now - last.time) / 60000);
-    const slider = h('input', { type: 'range', min: '0', max: String(data.frames.length - 1), step: '1', value: String(idx), 'aria-label': 'זמן תמונת הרדאר' }) as HTMLInputElement;
-    slider.addEventListener('input', () => { idx = +slider.value; apply(); render(); });
+    const stale = now - last.time > (mode === 'rain' ? RADAR_STALE_MS : CLOUD_STALE_MS);
+    const slider = h('input', { type: 'range', min: '0', max: String(fr.length - 1), step: '1', value: String(idx), 'aria-label': 'זמן התמונה' }) as HTMLInputElement;
+    slider.addEventListener('input', () => { stop(); idx = +slider.value; apply(); render(); });
     const covBox = h('input', { type: 'checkbox' }) as HTMLInputElement;
     covBox.checked = cov;
     covBox.addEventListener('change', () => { cov = covBox.checked; apply(); render(); });
     const src = h('select', { 'aria-label': 'מקור הרדאר' }, h('option', { value: 'auto' }, 'אוטומטי'), h('option', { value: 'librewxr' }, 'LibreWXR'), h('option', { value: 'rainviewer' }, 'RainViewer')) as HTMLSelectElement;
     src.value = ['librewxr', 'rainviewer'].includes(pref.get()) ? pref.get() : 'auto';
     src.addEventListener('change', () => { pref.set(src.value); void load(); });
+    const modeBtn = (m: 'rain' | 'clouds', label: string) => h('button', { class: mode === m ? 'primary small' : 'small', 'aria-pressed': String(mode === m), disabled: m === 'clouds' && data!.clouds.length === 0,
+      onclick: () => { if (mode === m) return; stop(); mode = m; idx = lastIdx(); rain = null; apply(); render(); } }, label);
     set(el, head,
+      h('div', { class: 'row', style: 'gap:8px' }, modeBtn('rain', 'גשם (רדאר)'), modeBtn('clouds', 'עננים (לוויין)'),
+        h('button', { class: 'small', disabled: fr.length < 2, onclick: () => { if (anim != null) { stop(); render(); } else play(); } }, anim != null ? '⏸ עצור' : '▶ הנפש')),
+      data.clouds.length === 0 ? h('div', { class: 'muted small' }, `ל-${p.name} אין תמונות עננים.`) : null,
       f.nowcast
         ? h('div', { class: 'nav-wx lv1' }, h('b', {}, `תחזית ניסיונית ל-${clock(f.time, tz)}`), ` (${Math.round((f.time - last.time) / 60000)} דק' אחרי הצילום האחרון). זו הזזה מחושבת של תמונת הרדאר, לא מדידה.`)
-        : h('div', {}, h('b', {}, `צולם ב-${clock(f.time, tz)}`), idx === data.latest ? ` (לפני ${ageMin} דק')` : ` (${Math.round((last.time - f.time) / 60000)} דק' לפני התמונה האחרונה)`),
-      isStale(data, now) ? h('div', { class: 'err', role: 'alert' }, `התמונה האחרונה ישנה (${ageMin} דק'). אל תסתמך עליה.`) : null,
+        : h('div', {}, h('b', {}, `צולם ב-${clock(f.time, tz)}`), idx === lastIdx() ? ` (לפני ${ageMin} דק')` : ` (${Math.round((last.time - f.time) / 60000)} דק' לפני התמונה האחרונה)`,
+          mode === 'clouds' ? '. תמונת הלוויין מתעדכנת פעם בשעה ומגיעה באיחור.' : ''),
+      stale ? h('div', { class: 'err', role: 'alert' }, `התמונה האחרונה ישנה (${ageMin} דק'). אל תסתמך עליה.`) : null,
       slider,
-      rain?.frac == null ? null
-        : rain.frac === 0 ? h('div', { class: 'note' }, 'הרדאר נטען, ובתמונה הזו אין גשם באזור שסביב מרכז המפה (כ-250 ק"מ). לכן לא רואים צבע על המפה. זה מצב הרדאר, לא הבטחה שלא ירד גשם.')
-          : h('div', {}, `יש גשם בתמונה ב-${rain.frac < 0.01 ? 'פחות מ-1' : Math.round(rain.frac * 100)}% מהאזור שסביב מרכז המפה (כ-250 ק"מ). התרחק במפה כדי לראות היכן.`),
-      h('div', { class: 'radar-legend', 'aria-label': 'מקרא: מחלש לחזק' }, h('span', {}, 'חלש'), h('i', {}), h('span', {}, 'חזק')),
-      h('div', { class: 'toggles' }, h('label', {}, covBox, 'הצג כיסוי רדאר'), h('label', {}, 'מקור ', src), h('button', { class: 'small', disabled: busy, onclick: () => void load() }, busy ? 'מרענן…' : 'רענן')),
-      cov ? h('div', { class: 'muted small' }, p.coverage) : null,
+      anim != null ? h('div', { class: 'muted small' }, mode === 'rain' ? 'מנפיש את השעתיים האחרונות ואת התחזית הניסיונית לשעה הקרובה. ההנפשה נעצרת לבד אחרי שלושה סיבובים.' : 'מנפיש את תמונות הלוויין של השעות האחרונות. ההנפשה נעצרת לבד אחרי שלושה סיבובים.') : null,
+      mode === 'rain' && anim == null && rain?.frac != null
+        ? (rain.frac === 0 ? h('div', { class: 'note' }, 'הרדאר נטען, ובתמונה הזו אין גשם באזור שסביב מרכז המפה (כ-250 ק"מ). לכן לא רואים צבע על המפה. זה מצב הרדאר, לא הבטחה שלא ירד גשם.')
+          : h('div', {}, `יש גשם בתמונה ב-${rain.frac < 0.01 ? 'פחות מ-1' : Math.round(rain.frac * 100)}% מהאזור שסביב מרכז המפה (כ-250 ק"מ). התרחק במפה כדי לראות היכן.`)) : null,
+      mode === 'rain' ? h('div', { class: 'radar-legend', 'aria-label': 'מקרא: מחלש לחזק' }, h('span', {}, 'חלש'), h('i', {}), h('span', {}, 'חזק'))
+        : h('div', { class: 'muted small' }, 'לבן = עננים. התמונה גסה (קילומטרים לפיקסל), ולכן היא מועילה במבט רחב: התרחק במפה. בלילה מוצג ערוץ תת-אדום.'),
+      windLine(),
+      h('div', { class: 'toggles' }, mode === 'rain' ? h('label', {}, covBox, 'הצג כיסוי רדאר') : null, h('label', {}, 'מקור ', src), h('button', { class: 'small', disabled: busy, onclick: () => { windAt = null; void load(); } }, busy ? 'מרענן…' : 'רענן')),
+      cov && mode === 'rain' ? h('div', { class: 'muted small' }, p.coverage) : null,
       data.fallbackReason ? h('div', { class: 'note' }, `מוצג ${p.name} כגיבוי. ${data.fallbackReason}`) : null,
       err ? h('div', { class: 'err' }, err) : null,
-      h('div', { class: 'muted small' }, 'מקור: ', h('a', { href: p.creditUrl, target: '_blank', rel: 'noopener' }, p.credit), `. ${p.about} רדאר מחמיץ גשם מאחורי הרים ובקרבת הקרקע; שטח נקי בתמונה אינו הבטחה שאין גשם.`));
+      h('div', { class: 'muted small' }, 'מקור: ', h('a', { href: p.creditUrl, target: '_blank', rel: 'noopener' }, p.credit), mode === 'clouds' ? ' (תמונת לוויין: NOAA GMGSI). ' : '. ', `${p.about} רדאר מחמיץ גשם מאחורי הרים ובקרבת הקרקע; שטח נקי בתמונה אינו הבטחה שאין גשם.`));
   }
   render();
-  return { el, dispose() { if (timer != null) clearInterval(timer); timer = null; getMap()?.setRadar(null); } };
+  return { el, dispose() { if (timer != null) clearInterval(timer); timer = null; stop(); getMap()?.setRadar(null); } };
 }
