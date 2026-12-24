@@ -1,0 +1,23 @@
+# שירות האזהרות של TrekWeather. הסודות אינם כאן: NTFY_TOPIC ו-APP_KEY מוזנים בלוח הבקרה כ-Secrets.
+name = "trekweather-alerts"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+keep_vars = true
+
+[triggers]
+crons = ["*/10 * * * *"]
+
+# בלי מזהה: wrangler יוצר את ה-KV בפריסה הראשונה
+[[kv_namespaces]]
+binding = "STATE"
+
+[vars]
+ALLOWED_ORIGIN = "https://grayzerguy.github.io"
+CONTACT_URL = "https://github.com/grayzerguy/trekweather"
+PUSH_AREAS = "south,center,north,country"
+PUSH_TYPES = "flood,storm,general"
+DAILY_TEST_HOUR = "7"
+
+[observability]
+enabled = true

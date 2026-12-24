@@ -23,8 +23,9 @@ import type { RouteMap } from './map';
 import { trackStats, type Track } from './nav';
 import { checkFlood, floodLevel, hasFlowGrid, loadFlowGrid } from './flood';
 import { HydroError } from './hydro';
+import { alertsCard, alertsSettingsCard, firingZoneCard } from './alertsui';
 
-const VERSION = '0.5.0 (שיטפונות)';
+const VERSION = '0.6.0 (אזהרות)';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -237,6 +238,8 @@ async function viewTrip(id: string) {
   const region = (await getRegion(REGION).catch(() => undefined)) ?? null;
   const inRegion = routeInRegion(region?.bounds ?? REGION_BOUNDS, trip.lat, trip.lon) && import.meta.env.PROD;
   const regionReady = inRegion && regionComplete(region);
+  /** המסלול בתחום ישראל: מוצגות אזהרות רשמיות ותזכורת שטחי אש */
+  const israel = routeInRegion(REGION_BOUNDS, trip.lat, trip.lon);
   if (inRegion) trails = null;
 
   const bannerBox = h('div', {});
@@ -637,7 +640,7 @@ async function viewTrip(id: string) {
         !trip.flood ? row('none', 'גשם במעלה האגן', 'לא נבדק')
           : trip.flood.status === 'outside' ? row('none', 'גשם במעלה האגן', 'אין נתוני אגנים לאזור הזה')
           : row(flowSaved ? 'ok' : 'part', 'גשם במעלה האגן', `נבדק ${fmtAge(Date.now() - trip.flood.checkedAt)}, ${trip.flood.reaches.length} קטעי נחל. בלי רשת מוצגת הבדיקה השמורה`),
-        row('none', 'אזהרות רשמיות', 'עוד לא קיימות באפליקציה. לפני היציאה בדוק אזהרות באתר השירות המטאורולוגי.'),
+        row('part', 'אזהרות רשמיות', 'נשמר המצב האחרון שנקרא, עם השעה שלו. בלי רשת אין אזהרות חדשות'),
         persisted == null ? null : row(persisted ? 'ok' : 'part', 'אחסון קבוע',
           persisted ? 'הדפדפן אישר שלא ימחק את הנתונים מעצמו' : 'הדפדפן לא אישר. הנתונים עלולים להימחק אם המקום בטלפון אוזל או אם האפליקציה לא נפתחת זמן רב. התקנה למסך הבית משפרת את הסיכוי לאישור.'),
       ),
@@ -798,7 +801,7 @@ async function viewTrip(id: string) {
   set(app, 
     topBar(trip.name, true),
     h('a', { class: 'btn primary block', href: `#/nav/${trip.id}`, style: 'margin-bottom:12px' }, 'התחל ניווט'),
-    bannerBox, floodBox, msgBox,
+    bannerBox, floodBox, israel ? alertsCard() : null, israel ? firingZoneCard() : null, msgBox,
     shownWarnings.length ? h('div', { class: 'note' }, ...shownWarnings.map((w) => h('div', {}, w))) : null,
     mapNote, mapEl, legend, togglesBox,
     gpsBox,
@@ -1065,6 +1068,7 @@ async function viewSettings() {
     h('div', { class: 'row' },
       h('button', { class: 'primary grow', onclick: save }, 'שמור הגדרות'),
       h('button', { onclick: async () => { settings = structuredClone(DEFAULT_SETTINGS); await saveSettings(settings); applyTheme(); viewSettings(); } }, 'אפס')),
+    alertsSettingsCard(),
     h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', {}, 'גיבוי'),
       h('p', { class: 'muted' }, 'הטיולים נשמרים רק בדפדפן של הטלפון הזה. iOS עלול למחוק אותם אם האפליקציה לא נפתחת זמן רב, לכן כדאי לייצא גיבוי. קובץ הגיבוי מכיל את המסלולים שלך.'),
       h('div', { class: 'row' },

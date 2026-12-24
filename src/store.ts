@@ -72,6 +72,9 @@ export const chunkStore: ChunkStore = {
   deletePrefix: async (prefix) => { await tx('mapchunks', 'readwrite', (s) => s.delete(IDBKeyRange.bound(prefix, prefix + '\uffff'))); },
 };
 
+export const getKv = <T>(key: string) => tx<T | undefined>('kv', 'readonly', (s) => s.get(key));
+export const putKv = (key: string, value: unknown) => tx('kv', 'readwrite', (s) => s.put(value, key));
+
 export async function loadSettings(): Promise<Settings> {
   try {
     return mergeSettings(await tx<Partial<Settings> | undefined>('kv', 'readonly', (s) => s.get('settings')));

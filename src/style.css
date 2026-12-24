@@ -161,3 +161,7 @@ html.navmode footer { display: none; }
 .needle { display: inline-flex; flex-direction: column; align-items: center; line-height: 1; transition: transform 0.15s linear; }
 .needle i { width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 11px solid var(--l3); margin-bottom: 1px; }
 .fab.compass.on .needle i { border-bottom-color: #fff; }
+
+.ok { background: var(--l0bg, #e6f4ea); border: 2px solid var(--l0, #2e7d32); border-radius: 12px; padding: 10px; margin-bottom: 12px; font-size: 0.95rem; }
+.card h3 { font-size: 1.05rem; margin: 14px 0 6px; }
+button.small { min-height: 40px; padding: 6px 12px; }
