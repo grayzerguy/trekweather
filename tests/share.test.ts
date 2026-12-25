@@ -48,3 +48,26 @@ describe('שיתוף', () => {
     expect(sosText(31.46012, 35.38954, 12.4, '14:05')).toBe('חירום. המיקום שלי: 31.46012, 35.38954 (דיוק ±12 מ\'), נכון ל-14:05. https://www.google.com/maps?q=31.46012,35.38954');
   });
 });
+
+import { driveLinks, startPointText } from '../src/share';
+
+describe('navigation to the start point', () => {
+  it('builds driving links for Waze, Google Maps and Apple Maps', () => {
+    const l = driveLinks(31.461234567, 35.389);
+    expect(l.waze).toBe('https://waze.com/ul?ll=31.46123,35.38900&navigate=yes');
+    expect(l.google).toBe('https://www.google.com/maps/dir/?api=1&destination=31.46123,35.38900&travelmode=driving');
+    expect(l.apple).toBe('https://maps.apple.com/?daddr=31.46123,35.38900&dirflg=d');
+    expect(driveLinks(-33.9, -70.5).waze).toContain('ll=-33.90000,-70.50000');
+  });
+  it('writes a message for participants with the start point only, and the time only when asked', () => {
+    const s = { name: 'נחל בדיקה', tz: 'Asia/Jerusalem', departUtc: Date.UTC(2026, 11, 26, 5, 0), endUtc: Date.UTC(2026, 11, 26, 11, 0), lengthM: 10000, ascentM: 300, forecast: null, flood: null,
+      start: [31.5, 35.3], end: [31.6, 35.4], fmtDayTime: (t: number) => fmtDayTime(t, 'Asia/Jerusalem'), fmtTime: (t: number) => fmtTime(t, 'Asia/Jerusalem') } as ShareInput;
+    const t = startPointText(s, true);
+    expect(t).toContain('נחל בדיקה');
+    expect(t).toContain('31.50000, 35.30000');
+    expect(t).toContain('07:00');
+    expect(t).toContain('waze.com');
+    expect(t).not.toContain('31.6');
+    expect(startPointText(s, false)).not.toContain('07:00');
+  });
+});

@@ -98,3 +98,32 @@ export function contactPlan(s: ShareInput, marginH: number, withCoords: boolean,
 export function sosText(lat: number, lon: number, accM: number | null, timeText: string): string {
   return `חירום. המיקום שלי: ${coords(lat, lon)}${accM != null ? ` (דיוק ±${Math.round(accM)} מ')` : ''}, נכון ל-${timeText}. ${mapsLink(lat, lon)}`;
 }
+
+// ---------- הגעה לנקודת ההתחלה ----------
+
+/** קישורי ניווט ברכב לנקודה, באפליקציות הניווט הנפוצות. הקישור פותח את האפליקציה אם היא מותקנת, אחרת את האתר שלה. */
+export function driveLinks(lat: number, lon: number): { waze: string; google: string; apple: string } {
+  const ll = `${lat.toFixed(5)},${lon.toFixed(5)}`;
+  return {
+    waze: `https://waze.com/ul?ll=${ll}&navigate=yes`,
+    google: `https://www.google.com/maps/dir/?api=1&destination=${ll}&travelmode=driving`,
+    apple: `https://maps.apple.com/?daddr=${ll}&dirflg=d`,
+  };
+}
+
+/** הודעה למשתתפים: איפה נפגשים, מתי יוצאים, וקישורי ניווט לנקודת ההתחלה */
+export function startPointText(s: ShareInput, withTime: boolean): string {
+  const [lat, lon] = s.start;
+  const l = driveLinks(lat, lon);
+  return [
+    `${s.name}: נקודת ההתחלה`,
+    ...(withTime ? [`יציאה למסלול: ${s.fmtDayTime(s.departUtc)} (שעון המסלול)`] : []),
+    `קואורדינטות: ${lat.toFixed(5)}, ${lon.toFixed(5)}`,
+    '',
+    `Waze: ${l.waze}`,
+    `Google Maps: ${l.google}`,
+    `Apple Maps: ${l.apple}`,
+    '',
+    'הנקודה היא תחילת המסלול עצמו. ייתכן שהחניה או סוף הכביש נמצאים במרחק ממנה.',
+  ].join('\n');
+}

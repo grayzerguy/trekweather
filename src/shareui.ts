@@ -1,7 +1,7 @@
 /** כרטיס "שיתוף ותוכנית טיול" במסך הטיול. שום דבר לא נשלח בלי לחיצה של המשתמש. */
 import { h, km, set } from './dom';
 import { fmtDayTime, fmtTime } from './tz';
-import { contactPlan, emergencyFor, shareText, smsHref, whatsappHref, type ShareInput, type ShareParts } from './share';
+import { contactPlan, emergencyFor, shareText, smsHref, whatsappHref, type ShareInput, type ShareParts, driveLinks, startPointText } from './share';
 import { floodLevel } from './flood';
 import type { Assessment } from './assess';
 import type { Derived } from './route';
@@ -66,7 +66,8 @@ export function renderShare(box: HTMLElement, trip: Trip, d: Derived, a: Assessm
   const parts: ShareParts = { forecast: true, flood: true, coords: false };
   let planCoords = true, margin = 2, status = '';
   // רינדור מחדש לא סוגר חלק שהמשתמש פתח
-  const open = [false, false];
+  const open = [false, false, false];
+  let startTime = true;
   const fold = (i: number, title: string, ...body: (Node | null)[]) => {
     const el = h('details', { open: open[i] }, h('summary', {}, title), ...body);
     el.addEventListener('toggle', () => { open[i] = el.open; });
@@ -119,6 +120,19 @@ export function renderShare(box: HTMLElement, trip: Trip, d: Derived, a: Assessm
         planArea,
         h('p', { class: 'muted small' }, `אפשר לערוך את הטקסט לפני השליחה. מספר החירום (${em.numbers[0].n}) נלקח מהטבלה שבכרטיס החירום${em.known ? '' : '; המדינה לא זוהתה, ולכן מוצג 112'}. האפליקציה לא תזעיק עזרה בעצמה ולא תזכיר לאיש הקשר.`),
         actions(() => planArea.value, true)),
+      (() => {
+        const l = driveLinks(s.start[0], s.start[1]);
+        const go = (href: string, label: string) => h('a', { class: 'btn', href, target: '_blank', rel: 'noopener' }, label);
+        const txt = startPointText(s, startTime);
+        return fold(2, 'הגעה לנקודת ההתחלה ושליחה למשתתפים',
+          h('p', {}, 'ניווט ברכב לתחילת המסלול:'),
+          h('div', { class: 'row', style: 'flex-wrap:wrap;gap:8px' }, go(l.waze, 'Waze'), go(l.google, 'Google Maps'), go(l.apple, 'מפות של Apple')),
+          h('p', { class: 'muted small' }, 'לחיצה פותחת את אפליקציית הניווט ושולחת אליה את נקודת ההתחלה בלבד. הנקודה היא תחילת המסלול עצמו: ייתכן שהחניה או סוף הכביש במרחק ממנה, אז בדוק במפה לפני שיוצאים.'),
+          h('p', { style: 'margin-top:10px' }, 'הודעה למשתתפים:'),
+          h('div', { class: 'toggles' }, check('שעת היציאה למסלול', () => startTime, (v) => { startTime = v; })),
+          h('pre', { class: 'share-pre' }, txt),
+          actions(() => txt, false));
+      })(),
       status ? h('div', { class: 'note', role: 'status' }, status) : null,
       h('a', { class: 'btn block', href: '#/sos', style: 'margin-top:10px' }, 'כרטיס חירום'));
   }
