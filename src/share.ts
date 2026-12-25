@@ -142,10 +142,19 @@ export function gpxFileName(name: string): string {
  * המסלול המתוכנן כקובץ GPX 1.1 תקני: מקטע track אחד עם גבהים ובלי חותמות זמן,
  * כדי שאפליקציות השעונים (Garmin Connect, COROS) יקראו אותו כמסלול לניווט ולא כפעילות שבוצעה.
  */
-export function routeGpx(name: string, lat: number[], lon: number[], ele: (number | null)[] | null): string {
+/** נקודת ציון לקובץ השעון. sym הוא שם סמל בסגנון Garmin; אפליקציה שלא מכירה אותו מתעלמת ממנו. */
+export interface GpxWpt { lat: number; lon: number; ele?: number | null; name: string; desc?: string; sym?: string }
+
+/** מספר נקודות הציון המרבי בקובץ: שעונים מגבילים את מספר הנקודות במסלול */
+export const GPX_WPT_MAX = 100;
+
+export function routeGpx(name: string, lat: number[], lon: number[], ele: (number | null)[] | null, wpts: GpxWpt[] = []): string {
   const pts = lat.map((la, i) => {
     const e = ele?.[i];
     return `<trkpt lat="${la.toFixed(6)}" lon="${lon[i].toFixed(6)}">${e != null && Number.isFinite(e) ? `<ele>${e.toFixed(1)}</ele>` : ''}</trkpt>`;
   });
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="TrekWeather" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${gx(name)}</name></metadata>\n<trk><name>${gx(name)}</name><type>hiking</type><trkseg>\n${pts.join('\n')}\n</trkseg></trk>\n</gpx>\n`;
+  // לפי תקן GPX 1.1 נקודות הציון באות לפני ה-track
+  const w = wpts.slice(0, GPX_WPT_MAX).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon)).map((p) =>
+    `<wpt lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}">${p.ele != null && Number.isFinite(p.ele) ? `<ele>${p.ele.toFixed(1)}</ele>` : ''}<name>${gx(p.name.slice(0, 60))}</name>${p.desc ? `<desc>${gx(p.desc.slice(0, 200))}</desc>` : ''}${p.sym ? `<sym>${gx(p.sym)}</sym>` : ''}</wpt>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="TrekWeather" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${gx(name)}</name></metadata>\n${w.length ? w.join('\n') + '\n' : ''}<trk><name>${gx(name)}</name><type>hiking</type><trkseg>\n${pts.join('\n')}\n</trkseg></trk>\n</gpx>\n`;
 }

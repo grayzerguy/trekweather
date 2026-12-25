@@ -98,3 +98,24 @@ describe('route export for watches', () => {
     expect(gpxFileName('../x/y')).toBe('xy.gpx');
   });
 });
+
+import { GPX_WPT_MAX } from '../src/share';
+
+describe('waypoints in the watch file', () => {
+  it('writes waypoints before the track and our parser reads them back', () => {
+    const text = routeGpx('r', [31.5, 31.51], [35.3, 35.31], [100, 120], [
+      { lat: 31.5, lon: 35.3, ele: 100, name: 'התחלה', sym: 'Flag, Green' },
+      { lat: 31.505, lon: 35.305, name: 'מעיין: עין <בדיקה>', desc: 'לא מאומת', sym: 'Drinking Water' },
+    ]);
+    expect(text.indexOf('<wpt')).toBeLessThan(text.indexOf('<trk>'));
+    expect(text).toContain('<name>מעיין: עין &lt;בדיקה&gt;</name><desc>לא מאומת</desc><sym>Drinking Water</sym>');
+    const g = parseGpx(text, 'x');
+    expect(g.waypoints.map((w) => w.name)).toEqual(['התחלה', 'מעיין: עין <בדיקה>']);
+    expect(g.waypoints[0].ele).toBe(100);
+    expect(g.points).toHaveLength(2);
+  });
+  it('caps the number of waypoints', () => {
+    const many = Array.from({ length: GPX_WPT_MAX + 30 }, (_, i) => ({ lat: 31 + i / 1000, lon: 35, name: 'p' + i }));
+    expect((routeGpx('r', [31, 32], [35, 35], null, many).match(/<wpt /g) || []).length).toBe(GPX_WPT_MAX);
+  });
+});

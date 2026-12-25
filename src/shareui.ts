@@ -1,7 +1,8 @@
 /** כרטיס "שיתוף ותוכנית טיול" במסך הטיול. שום דבר לא נשלח בלי לחיצה של המשתמש. */
 import { download, h, km, set } from './dom';
 import { fmtDayTime, fmtTime } from './tz';
-import { contactPlan, emergencyFor, shareText, smsHref, whatsappHref, type ShareInput, type ShareParts, driveLinks, startPointText, routeGpx, gpxFileName } from './share';
+import { contactPlan, emergencyFor, shareText, smsHref, whatsappHref, type ShareInput, type ShareParts, driveLinks, startPointText, routeGpx, gpxFileName, GPX_WPT_MAX, type GpxWpt } from './share';
+import { POI_NAMES, type PoiKind } from './poi';
 import { floodLevel } from './flood';
 import type { Assessment } from './assess';
 import type { Derived } from './route';
@@ -101,10 +102,25 @@ export function renderShare(box: HTMLElement, trip: Trip, d: Derived, a: Assessm
     status = 'התמונה ירדה כקובץ.'; render();
   }
 
+  // נקודות ציון לקובץ השעון, לפי מה שסומן
+  const wp = { ends: true, own: true, peaks: true, pois: true };
+  const SYM: Record<PoiKind, string> = { water: 'Drinking Water', spring: 'Drinking Water', shelter: 'Shelter', hut: 'Lodge', camp: 'Campground', phone: 'Telephone', road: 'Car', hard: 'Danger Area' };
+  const wpCount = { own: trip.waypoints.length, peaks: d.peaks.length, pois: trip.pois?.items.length ?? 0 };
+  function watchWpts(): GpxWpt[] {
+    const out: GpxWpt[] = [];
+    const eleAt = (i: number) => (d.hasEle ? d.ele[i] : null);
+    if (wp.ends) out.push({ lat: s.start[0], lon: s.start[1], ele: eleAt(0), name: 'התחלה', sym: 'Flag, Green' });
+    if (wp.own) for (const w of trip.waypoints) out.push({ lat: w.lat, lon: w.lon, ele: w.ele, name: w.name || 'נקודה', sym: 'Flag, Blue' });
+    if (wp.peaks) for (const pk of d.peaks) out.push({ lat: trip.lat[pk.index], lon: trip.lon[pk.index], ele: pk.ele, name: `פסגה ${Math.round(pk.ele)} מ'`, desc: `ק"מ ${(d.dist[pk.index] / 1000).toFixed(1)} במסלול`, sym: 'Summit' });
+    if (wp.pois) for (const q of trip.pois?.items ?? []) out.push({ lat: q.lat, lon: q.lon, name: q.name ? `${POI_NAMES[q.kind]}: ${q.name}` : POI_NAMES[q.kind], desc: [q.note, 'מ-OpenStreetMap, לא מאומת'].filter(Boolean).join('. '), sym: SYM[q.kind] });
+    if (wp.ends) out.push({ lat: s.end[0], lon: s.end[1], ele: eleAt(n), name: 'סיום', sym: 'Flag, Red' });
+    return out;
+  }
+
   /** שולח את קובץ המסלול דרך תפריט השיתוף של הטלפון (שם בוחרים את אפליקציית השעון), ואם אין שיתוף קבצים, מוריד אותו */
   async function shareGpx(forceDownload: boolean) {
     const fname = gpxFileName(trip.name);
-    const text = routeGpx(trip.name, trip.lat, trip.lon, d.hasEle ? trip.ele : null);
+    const text = routeGpx(trip.name, trip.lat, trip.lon, d.hasEle ? trip.ele : null, watchWpts());
     const file = new File([text], fname, { type: 'application/gpx+xml' });
     if (!forceDownload && canShare && (navigator as any).canShare?.({ files: [file] })) {
       try { await navigator.share({ files: [file] }); } catch { /* המשתמש ביטל */ }
@@ -151,11 +167,24 @@ export function renderShare(box: HTMLElement, trip: Trip, d: Derived, a: Assessm
         h('div', { class: 'row', style: 'flex-wrap:wrap;gap:8px' },
           h('button', { class: 'primary', onclick: () => void shareGpx(false) }, 'שלח קובץ מסלול…'),
           h('button', { onclick: () => void shareGpx(true) }, 'הורד כקובץ')),
+        h('p', { style: 'margin-top:10px' }, 'נקודות ציון בקובץ:'),
+        h('div', { class: 'toggles' },
+          check('התחלה וסיום', () => wp.ends, (v) => { wp.ends = v; }),
+          wpCount.own ? check(`נקודות הציון של המסלול (${wpCount.own})`, () => wp.own, (v) => { wp.own = v; }) : null,
+          wpCount.peaks ? check(`פסגות (${wpCount.peaks})`, () => wp.peaks, (v) => { wp.peaks = v; }) : null,
+          wpCount.pois ? check(`מים, מחסה, מילוט וקטעים קשים (${wpCount.pois})`, () => wp.pois, (v) => { wp.pois = v; }) : null),
+        (() => {
+          const c = watchWpts().length;
+          return h('p', { class: 'muted small' }, `${Math.min(c, GPX_WPT_MAX)} נקודות ציון ייכנסו לקובץ.`
+            + (c > GPX_WPT_MAX ? ` סומנו ${c}, והקובץ מוגבל ל-${GPX_WPT_MAX} הראשונות; בטל סימון של קבוצה כדי לבחור מה נכנס.` : '')
+            + (wpCount.pois ? '' : ' נקודות מים, מחסה ומילוט יתווספו אחרי "חפש לאורך המסלול" בכרטיס התכנון.')
+            + ' השמות בעברית, וייתכן ששעון בלי גופן עברי יציג אותם כריבועים.');
+        })(),
         h('ul', { class: 'muted small' },
           h('li', {}, 'COROS: בתפריט השיתוף בוחרים COROS ולוחצים Save. המסלול נשמר בספריית המסלולים (Explore), ומשם מסנכרנים לשעון.'),
           h('li', {}, 'Garmin: בתפריט השיתוף בוחרים Connect, בוחרים סוג מסלול ושומרים, ואז שולחים לשעון מתוך Connect. אם Connect אינו מופיע בתפריט, אפשר לייבא את הקובץ באתר Garmin Connect: Training ← Courses ← Import.'),
           h('li', {}, 'אם אפליקציית השעון לא מופיעה: לחץ "הורד כקובץ", ופתח את הקובץ מאפליקציית "קבצים" עם כפתור השיתוף.')),
-        h('p', { class: 'muted small' }, `הקובץ כולל את קו המסלול${d.hasEle ? ' והגבהים' : ' (בלי גבהים)'} בלבד, בלי תחזית ובלי נקודות ציון. שם הקובץ באנגלית, כי חלק מהאפליקציות נכשלות בשמות בעברית. הקובץ נשלח רק לאפליקציה שתבחר.`)),
+        h('p', { class: 'muted small' }, `הקובץ כולל את קו המסלול${d.hasEle ? ', הגבהים' : ' (בלי גבהים)'} ונקודות הציון שסומנו, בלי תחזית. שם הקובץ באנגלית, כי חלק מהאפליקציות נכשלות בשמות בעברית. הקובץ נשלח רק לאפליקציה שתבחר.`)),
       status ? h('div', { class: 'note', role: 'status' }, status) : null,
       h('a', { class: 'btn block', href: '#/sos', style: 'margin-top:10px' }, 'כרטיס חירום'));
   }
