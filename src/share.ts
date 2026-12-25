@@ -127,3 +127,25 @@ export function startPointText(s: ShareInput, withTime: boolean): string {
     'הנקודה היא תחילת המסלול עצמו. ייתכן שהחניה או סוף הכביש נמצאים במרחק ממנה.',
   ].join('\n');
 }
+
+// ---------- ייצוא המסלול לשעון ----------
+
+const gx = (t: string) => t.replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]!)).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+
+/** שם קובץ בטוח: אותיות לטיניות וספרות בלבד, כי חלק מאפליקציות השעונים נכשלות בשמות קבצים בעברית */
+export function gpxFileName(name: string): string {
+  const ascii = name.normalize('NFKD').replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-').slice(0, 40);
+  return `${ascii || 'trekweather-route'}.gpx`;
+}
+
+/**
+ * המסלול המתוכנן כקובץ GPX 1.1 תקני: מקטע track אחד עם גבהים ובלי חותמות זמן,
+ * כדי שאפליקציות השעונים (Garmin Connect, COROS) יקראו אותו כמסלול לניווט ולא כפעילות שבוצעה.
+ */
+export function routeGpx(name: string, lat: number[], lon: number[], ele: (number | null)[] | null): string {
+  const pts = lat.map((la, i) => {
+    const e = ele?.[i];
+    return `<trkpt lat="${la.toFixed(6)}" lon="${lon[i].toFixed(6)}">${e != null && Number.isFinite(e) ? `<ele>${e.toFixed(1)}</ele>` : ''}</trkpt>`;
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="TrekWeather" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${gx(name)}</name></metadata>\n<trk><name>${gx(name)}</name><type>hiking</type><trkseg>\n${pts.join('\n')}\n</trkseg></trk>\n</gpx>\n`;
+}

@@ -71,3 +71,30 @@ describe('navigation to the start point', () => {
     expect(startPointText(s, false)).not.toContain('07:00');
   });
 });
+
+import { routeGpx, gpxFileName } from '../src/share';
+import { parseGpx } from '../src/gpx';
+
+describe('route export for watches', () => {
+  it('writes a GPX track without timestamps that our own parser reads back', () => {
+    const text = routeGpx('נחל <בדיקה> & עוד', [31.5, 31.51, 31.52], [35.3, 35.31, 35.32], [100, null, 140.26]);
+    expect(text).toContain('<name>נחל &lt;בדיקה&gt; &amp; עוד</name>');
+    expect(text).not.toContain('<time>');
+    expect(text).toContain('<ele>140.3</ele>');
+    const g = parseGpx(text, 'x');
+    const pts = g.points;
+    expect(g.hasTime).toBe(false);
+    expect(g.source).toBe('trk');
+    expect(pts).toHaveLength(3);
+    expect(pts[2].lat).toBeCloseTo(31.52, 6);
+    expect(pts[1].ele == null).toBe(true);
+  });
+  it('omits elevations when there are none', () => {
+    expect(routeGpx('a', [1, 2], [3, 4], null)).not.toContain('<ele>');
+  });
+  it('builds an ASCII file name', () => {
+    expect(gpxFileName('Elbrus south 2026')).toBe('Elbrus-south-2026.gpx');
+    expect(gpxFileName('נחל ערוגות')).toBe('trekweather-route.gpx');
+    expect(gpxFileName('../x/y')).toBe('xy.gpx');
+  });
+});

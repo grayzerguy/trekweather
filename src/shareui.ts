@@ -1,7 +1,7 @@
 /** כרטיס "שיתוף ותוכנית טיול" במסך הטיול. שום דבר לא נשלח בלי לחיצה של המשתמש. */
-import { h, km, set } from './dom';
+import { download, h, km, set } from './dom';
 import { fmtDayTime, fmtTime } from './tz';
-import { contactPlan, emergencyFor, shareText, smsHref, whatsappHref, type ShareInput, type ShareParts, driveLinks, startPointText } from './share';
+import { contactPlan, emergencyFor, shareText, smsHref, whatsappHref, type ShareInput, type ShareParts, driveLinks, startPointText, routeGpx, gpxFileName } from './share';
 import { floodLevel } from './flood';
 import type { Assessment } from './assess';
 import type { Derived } from './route';
@@ -66,7 +66,7 @@ export function renderShare(box: HTMLElement, trip: Trip, d: Derived, a: Assessm
   const parts: ShareParts = { forecast: true, flood: true, coords: false };
   let planCoords = true, margin = 2, status = '';
   // רינדור מחדש לא סוגר חלק שהמשתמש פתח
-  const open = [false, false, false];
+  const open = [false, false, false, false];
   let startTime = true;
   const fold = (i: number, title: string, ...body: (Node | null)[]) => {
     const el = h('details', { open: open[i] }, h('summary', {}, title), ...body);
@@ -101,6 +101,19 @@ export function renderShare(box: HTMLElement, trip: Trip, d: Derived, a: Assessm
     status = 'התמונה ירדה כקובץ.'; render();
   }
 
+  /** שולח את קובץ המסלול דרך תפריט השיתוף של הטלפון (שם בוחרים את אפליקציית השעון), ואם אין שיתוף קבצים, מוריד אותו */
+  async function shareGpx(forceDownload: boolean) {
+    const fname = gpxFileName(trip.name);
+    const text = routeGpx(trip.name, trip.lat, trip.lon, d.hasEle ? trip.ele : null);
+    const file = new File([text], fname, { type: 'application/gpx+xml' });
+    if (!forceDownload && canShare && (navigator as any).canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); } catch { /* המשתמש ביטל */ }
+      return;
+    }
+    download(fname, text, 'application/gpx+xml');
+    status = `הקובץ ${fname} ירד. פתח אותו מאפליקציית "קבצים" ושתף אותו לאפליקציית השעון.`; render();
+  }
+
   function render() {
     const sum = shareText(s, parts);
     const planArea = h('textarea', { rows: '9', 'aria-label': 'תוכנית טיול לאיש קשר' }) as HTMLTextAreaElement;
@@ -133,6 +146,16 @@ export function renderShare(box: HTMLElement, trip: Trip, d: Derived, a: Assessm
           h('pre', { class: 'share-pre' }, txt),
           actions(() => txt, false));
       })(),
+      fold(3, 'שליחת המסלול לשעון (Garmin, COROS)',
+        h('p', {}, 'המסלול נשלח כקובץ GPX. בתפריט השיתוף בוחרים את אפליקציית השעון, ומשם מסנכרנים לשעון.'),
+        h('div', { class: 'row', style: 'flex-wrap:wrap;gap:8px' },
+          h('button', { class: 'primary', onclick: () => void shareGpx(false) }, 'שלח קובץ מסלול…'),
+          h('button', { onclick: () => void shareGpx(true) }, 'הורד כקובץ')),
+        h('ul', { class: 'muted small' },
+          h('li', {}, 'COROS: בתפריט השיתוף בוחרים COROS ולוחצים Save. המסלול נשמר בספריית המסלולים (Explore), ומשם מסנכרנים לשעון.'),
+          h('li', {}, 'Garmin: בתפריט השיתוף בוחרים Connect, בוחרים סוג מסלול ושומרים, ואז שולחים לשעון מתוך Connect. אם Connect אינו מופיע בתפריט, אפשר לייבא את הקובץ באתר Garmin Connect: Training ← Courses ← Import.'),
+          h('li', {}, 'אם אפליקציית השעון לא מופיעה: לחץ "הורד כקובץ", ופתח את הקובץ מאפליקציית "קבצים" עם כפתור השיתוף.')),
+        h('p', { class: 'muted small' }, `הקובץ כולל את קו המסלול${d.hasEle ? ' והגבהים' : ' (בלי גבהים)'} בלבד, בלי תחזית ובלי נקודות ציון. שם הקובץ באנגלית, כי חלק מהאפליקציות נכשלות בשמות בעברית. הקובץ נשלח רק לאפליקציה שתבחר.`)),
       status ? h('div', { class: 'note', role: 'status' }, status) : null,
       h('a', { class: 'btn block', href: '#/sos', style: 'margin-top:10px' }, 'כרטיס חירום'));
   }
