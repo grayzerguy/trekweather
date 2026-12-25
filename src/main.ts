@@ -299,7 +299,7 @@ async function viewTrip(id: string) {
   const readout = h('div', { class: 'readout' }, 'גע בפרופיל כדי לראות גובה ושעת הגעה בנקודה.');
   const planBox = h('div', { class: 'card' });
   const planningBox = h('div', { class: 'card' });
-  const shareBox = h('div', { class: 'card' });
+  const shareBox = h('div', { class: 'card tw-share-box' });
   const planState = newPlanState();
   const forecastBox = h('div', {});
   const sourceBox = h('div', { class: 'card small' });

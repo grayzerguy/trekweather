@@ -105,7 +105,7 @@ export function renderShare(box: HTMLElement, trip: Trip, d: Derived, a: Assessm
   // נקודות ציון לקובץ השעון, לפי מה שסומן
   const wp = { ends: true, own: true, peaks: true, pois: true };
   const SYM: Record<PoiKind, string> = { water: 'Drinking Water', spring: 'Drinking Water', shelter: 'Shelter', hut: 'Lodge', camp: 'Campground', phone: 'Telephone', road: 'Car', hard: 'Danger Area' };
-  const wpCount = { own: trip.waypoints.length, peaks: d.peaks.length, pois: trip.pois?.items.length ?? 0 };
+  const counts = () => ({ own: trip.waypoints.length, peaks: d.peaks.length, pois: trip.pois?.items.length ?? 0 });
   function watchWpts(): GpxWpt[] {
     const out: GpxWpt[] = [];
     const eleAt = (i: number) => (d.hasEle ? d.ele[i] : null);
@@ -130,7 +130,11 @@ export function renderShare(box: HTMLElement, trip: Trip, d: Derived, a: Assessm
     status = `הקובץ ${fname} ירד. פתח אותו מאפליקציית "קבצים" ושתף אותו לאפליקציית השעון.`; render();
   }
 
+  // חיפוש נקודות בכרטיס התכנון מעדכן את הטיול: מרעננים את הכרטיס הזה כדי שהנקודות החדשות יופיעו ברשימת הסימונים
+  (box as any).twRefresh = () => render();
+
   function render() {
+    const wpCount = counts();
     const sum = shareText(s, parts);
     const planArea = h('textarea', { rows: '9', 'aria-label': 'תוכנית טיול לאיש קשר' }) as HTMLTextAreaElement;
     planArea.value = contactPlan(s, margin, planCoords, em);

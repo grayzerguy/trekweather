@@ -198,6 +198,7 @@ export function renderPlanning(box: HTMLElement, ctx: PlanCtx, st: PlanState): v
     try {
       if (!navigator.onLine) throw new PoiError('אין חיבור לרשת.');
       trip.pois = await fetchPois(trip.lat, trip.lon, d.dist);
+      document.querySelectorAll('.tw-share-box').forEach((el) => (el as any).twRefresh?.());
       await ctx.save();
     } catch (e) {
       st.poiMsg = e instanceof PoiError ? e.message : 'החיפוש נכשל: ' + (e as Error).message;
