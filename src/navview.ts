@@ -206,6 +206,15 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     compassOn = true;
     return true;
   }
+  // המצפן מופעל במגע הראשון במסך, ולא רק בלחיצה על N: באייפון בקשת ההרשאה לחיישני התנועה חייבת לבוא מתוך מגע.
+  // כך החץ שעל הנקודה הכחולה מסתובב עם הטלפון גם בעמידה במקום.
+  let compassAsked = false;
+  const firstTapCompass = () => {
+    if (compassAsked || compassOn) return;
+    compassAsked = true;
+    void enableCompass().then((ok) => { if (ok && !disposed) applyHeading(); });
+  };
+  root.addEventListener('click', firstTapCompass);
   /** כיוון: מצפן אם התקבלה ממנו קריאה בשניות האחרונות, אחרת כיוון התנועה מה-GPS */
   const heading = () => (compass != null && Date.now() - compassAt < 3000 ? compass : course);
   function applyHeading() {
