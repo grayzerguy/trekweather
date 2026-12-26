@@ -66,8 +66,8 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
     if (!on || !data || fr.length === 0) return map.setRadar(null);
     const p = PROVIDERS[data.provider];
     map.setRadar(mode === 'rain'
-      ? { frames: fr.map((f) => tileUrl(data!, f)), index: idx, preload: anim != null, maxzoom: p.maxzoom, coverage: cov ? coverageUrl(data.provider) : null, opacity: 0.75 }
-      : { frames: fr.map((f) => cloudUrl(data!, f)), index: idx, preload: anim != null, maxzoom: CLOUD_MAXZOOM, coverage: null, opacity: 0.6 });
+      ? { frames: fr.map((f) => tileUrl(data!, f)), index: idx, preload: anim != null, maxzoom: p.maxzoom, coverage: cov ? coverageUrl(data.provider) : null, opacity: 0.75, nearFade: 0.35 }
+      : { frames: fr.map((f) => cloudUrl(data!, f)), index: idx, preload: anim != null, maxzoom: CLOUD_MAXZOOM, coverage: null, opacity: 0.6, nearFade: 0 });
     void probe();
   };
   const order = (): ProviderId[] => (pref.get() === 'rainviewer' ? ['rainviewer'] : pref.get() === 'librewxr' ? ['librewxr'] : ['librewxr', 'rainviewer']);
@@ -166,6 +166,7 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
           mode === 'clouds' ? '. תמונת הלוויין מתעדכנת פעם בשעה ומגיעה באיחור.' : ''),
       stale ? h('div', { class: 'err', role: 'alert' }, `התמונה האחרונה ישנה (${ageMin} דק'). אל תסתמך עליה.`) : null,
       slider,
+      h('div', { class: 'muted small' }, mode === 'rain' ? 'בזום קרוב הגשם מוצג שקוף יותר, כדי לא להסתיר את המסלול. התרחק כדי לראות אותו במלואו.' : 'בזום קרוב העננים מוסתרים, כדי לא להסתיר את המסלול. התרחק במפה כדי לראות אותם.'),
       anim != null ? h('div', { class: 'muted small' }, mode === 'rain' ? 'מנפיש את השעתיים האחרונות ואת התחזית הניסיונית לשעה הקרובה. ההנפשה נעצרת לבד אחרי שלושה סיבובים.' : 'מנפיש את תמונות הלוויין של השעות האחרונות. ההנפשה נעצרת לבד אחרי שלושה סיבובים.') : null,
       mode === 'rain' && anim == null && rain?.frac != null
         ? (rain.frac === 0 ? h('div', { class: 'note' }, 'הרדאר נטען, ובתמונה הזו אין גשם באזור שסביב מרכז המפה (כ-250 ק"מ). לכן לא רואים צבע על המפה. זה מצב הרדאר, לא הבטחה שלא ירד גשם.')

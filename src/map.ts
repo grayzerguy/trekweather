@@ -12,7 +12,7 @@ import { cachedFetch, freshJson } from './mapcache';
 import { slopeRgba, type Dem } from './terrain';
 import { darkPaint, keepsColors } from './darkmap';
 import { blurRgba } from './smooth';
-import { DEM_MAXZOOM, DEM_MINZOOM, DEM_TILES, MAP_MINZOOM, STYLE_URL } from './offline';
+import { DEM_MAXZOOM, DEM_MINZOOM, DEM_TILES, STYLE_URL } from './offline';
 import { extraRegionIds, hasLocalBase, openRegion, REGION_BOUNDS, regionBaseTile, regionTrailTile } from './regionmap';
 
 // ה-worker של MapLibre נארז כקובץ של האפליקציה עצמה, כך שאין טעינת קוד משרת חיצוני
@@ -118,7 +118,9 @@ export interface Position {
 }
 
 /** שכבת רדאר או עננים: רשימת תמונות, איזו מוצגת, והאם לטעון את כולן מראש להנפשה */
-export interface RadarView { frames: string[]; index: number; preload: boolean; maxzoom: number; coverage: string | null; opacity: number }
+export interface RadarView { frames: string[]; index: number; preload: boolean; maxzoom: number; coverage: string | null; opacity: number;
+  /** מכפיל האטימות בזום קרוב (מזום 12.5 ומעלה), כדי שהשכבה לא תסתיר את המסלול בזמן ניווט. 0 = נעלמת, 1 = ללא שינוי. */
+  nearFade?: number }
 
 export interface RouteMap {
   setRisk(points: PointAssessment[] | null): void;
@@ -329,7 +331,8 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     pitchWithRotate: false,
     touchPitch: false,
     cooperativeGestures: !opts.nav,
-    minZoom: MAP_MINZOOM,
+    // התרחקות עד מבט על יבשת שלמה (לרדאר ולעננים). האריחים השמורים לאופליין מתחילים בזום MAP_MINZOOM.
+    minZoom: 2,
     maxZoom: 18,
     locale: {
       'CooperativeGesturesHandler.WindowsHelpText': 'Ctrl + גלילה להגדלת המפה',
@@ -454,7 +457,8 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
       map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': 0, 'raster-fade-duration': 0 } }, before);
       radarLayers.set(url, id);
     });
-    for (const [url, id] of radarLayers) map.setPaintProperty(id, 'raster-opacity', url === radar.frames[radar.index] ? radar.opacity : 0);
+    for (const [url, id] of radarLayers) map.setPaintProperty(id, 'raster-opacity', url === radar.frames[radar.index]
+      ? (['interpolate', ['linear'], ['zoom'], 10, radar.opacity, 12.5, radar.opacity * (radar.nearFade ?? 1)] as any) : 0);
   };
   let draftLine: [number, number][] = [], draftPts: [number, number][] = [];
   const applyDraft = () => src('draft')?.setData({ type: 'FeatureCollection', features: [
