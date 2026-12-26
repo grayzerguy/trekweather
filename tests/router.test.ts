@@ -80,3 +80,31 @@ describe('ניתוב לאורך שבילים', () => {
     expect(calls).toBe(2);
   });
 });
+
+import { routingQuery as rq, wayCost as wc, graphFromOverpass as gfo } from '../src/router';
+
+describe('measuring along major roads', () => {
+  it('keeps trunk roads and motorways out of walking routes but allows them for measuring', () => {
+    expect(wc({ highway: 'trunk' })).toBeNull();
+    expect(wc({ highway: 'motorway' })).toBeNull();
+    expect(wc({ highway: 'trunk' }, true)).toBe(4);
+    expect(wc({ highway: 'motorway_link', foot: 'no' }, true)).toBe(4);
+    expect(wc({ highway: 'primary', foot: 'no' })).toBeNull();
+    expect(wc({ highway: 'primary', foot: 'no' }, true)).toBe(4);
+    expect(wc({ highway: 'track', access: 'private' }, true)).toBeNull();
+  });
+  it('asks Overpass for the right road classes per mode', () => {
+    const b: [number, number, number, number] = [32, 35, 32.1, 35.1];
+    expect(rq(b)).not.toContain('trunk');
+    expect(rq(b, 'all')).toContain('trunk|trunk_link|motorway'); expect(rq(b, 'all')).toContain('path|');
+    expect(rq(b, 'roads')).toContain('motorway'); expect(rq(b, 'roads')).not.toContain('path');
+  });
+  it('routes along a trunk road only when major roads are allowed', () => {
+    const json = { elements: [{ type: 'way', id: 1, tags: { highway: 'trunk' }, nodes: [1, 2], geometry: [{ lat: 32.0, lon: 35.0 }, { lat: 32.01, lon: 35.0 }] }] };
+    const b: [number, number, number, number] = [31.9, 34.9, 32.1, 35.1];
+    expect(gfo(json, b).snap(32.005, 35.0, 150)).toBeNull();
+    const g = gfo(json, b, true); const a = g.snap(32.001, 35.0, 150)!, z = g.snap(32.009, 35.0, 150)!;
+    const r = g.route(a, z)!;
+    expect(r.lengthM).toBeGreaterThan(850); expect(r.lengthM).toBeLessThan(930);
+  });
+});

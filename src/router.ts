@@ -11,10 +11,13 @@ export function distM(lat1: number, lon1: number, lat2: number, lon2: number): n
 }
 
 /** מקדם "מחיר" לכל סוג דרך: שבילים מועדפים, כבישים ראשיים יקרים. null = לא להולכי רגל. */
-export function wayCost(tags: Record<string, string>): number | null {
+/** major: כולל גם כבישים מהירים וראשיים (trunk, motorway). משמש למדידת מרחק, לא לתכנון מסלול הליכה. */
+export function wayCost(tags: Record<string, string>, major = false): number | null {
   const hw = tags.highway;
   if (!hw || tags.area === 'yes') return null;
-  if (tags.foot === 'no' || tags.access === 'no' || tags.access === 'private') return tags.foot === 'yes' || tags.foot === 'designated' ? 1 : null;
+  if (major && /^(motorway|trunk)(_link)?$/.test(hw)) return 4;
+  if (!major && (tags.foot === 'no' || tags.access === 'no' || tags.access === 'private')) return tags.foot === 'yes' || tags.foot === 'designated' ? 1 : null;
+  if (major && (tags.access === 'no' || tags.access === 'private')) return null;
   switch (hw) {
     case 'path': case 'footway': case 'track': case 'steps': case 'pedestrian': case 'bridleway': case 'cycleway': return 1;
     case 'living_street': case 'service': case 'residential': case 'unclassified': case 'road': return 1.3;
@@ -177,12 +180,12 @@ class MinHeap {
 
 export class RouterError extends Error {}
 
-export function graphFromOverpass(json: any, bbox: Bbox): Graph {
+export function graphFromOverpass(json: any, bbox: Bbox, major = false): Graph {
   if (!json || !Array.isArray(json.elements)) throw new RouterError('התקבלה מ-Overpass תשובה במבנה לא מוכר.');
   const g = new Graph(bbox);
   for (const el of json.elements) {
     if (el.type !== 'way' || !Array.isArray(el.nodes) || !Array.isArray(el.geometry)) continue;
-    const factor = wayCost(el.tags ?? {});
+    const factor = wayCost(el.tags ?? {}, major);
     if (factor != null) g.addWay(el.nodes, el.geometry, factor);
   }
   return g;
@@ -198,12 +201,19 @@ export function routingBbox(points: { lat: number; lon: number }[], marginM = 15
   return km2 > maxKm2 ? null : box;
 }
 
-export const routingQuery = (b: Bbox) => `[out:json][timeout:25];way[highway~"^(path|footway|track|steps|pedestrian|bridleway|cycleway|living_street|service|residential|unclassified|road|tertiary|tertiary_link|secondary|secondary_link|primary|primary_link)$"](${b.map((x) => x.toFixed(5)).join(',')});out geom qt;`;
+/** mode: walk = שבילים ודרכים להולכי רגל; all = גם כבישים ראשיים ומהירים (למדידה); roads = כבישים בלבד, לשטח גדול */
+export type GraphMode = 'walk' | 'all' | 'roads';
+const HW: Record<GraphMode, string> = {
+  walk: 'path|footway|track|steps|pedestrian|bridleway|cycleway|living_street|service|residential|unclassified|road|tertiary|tertiary_link|secondary|secondary_link|primary|primary_link',
+  all: 'path|footway|track|steps|pedestrian|bridleway|cycleway|living_street|service|residential|unclassified|road|tertiary|tertiary_link|secondary|secondary_link|primary|primary_link|trunk|trunk_link|motorway|motorway_link',
+  roads: 'unclassified|tertiary|tertiary_link|secondary|secondary_link|primary|primary_link|trunk|trunk_link|motorway|motorway_link',
+};
+export const routingQuery = (b: Bbox, mode: GraphMode = 'walk') => `[out:json][timeout:25];way[highway~"^(${HW[mode]})$"](${b.map((x) => x.toFixed(5)).join(',')});out geom qt;`;
 
-export async function fetchGraph(bbox: Bbox, fetchFn: typeof fetch = fetch): Promise<Graph> {
+export async function fetchGraph(bbox: Bbox, fetchFn: typeof fetch = fetch, mode: GraphMode = 'walk'): Promise<Graph> {
   let res: Response;
   try {
-    res = await overpassPost(routingQuery(bbox), fetchFn);
+    res = await overpassPost(routingQuery(bbox, mode), fetchFn);
   } catch {
     throw new RouterError('אין חיבור לשרת Overpass, ולכן אי אפשר להצמיד לשבילים כרגע.');
   }
@@ -212,5 +222,5 @@ export async function fetchGraph(bbox: Bbox, fetchFn: typeof fetch = fetch): Pro
   let json: any;
   try { json = await res.json(); } catch { throw new RouterError('התקבלה מ-Overpass תשובה שאינה ניתנת לקריאה.'); }
   if (typeof json?.remark === 'string' && /error|timed out/i.test(json.remark)) throw new RouterError('שרת Overpass לא סיים את השאילתה בזמן. נסה מרחק קצר יותר בין הנקודות.');
-  return graphFromOverpass(json, bbox);
+  return graphFromOverpass(json, bbox, mode !== 'walk');
 }
