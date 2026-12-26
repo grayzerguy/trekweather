@@ -18,7 +18,7 @@ export interface Provider {
 
 export const PROVIDERS: Record<ProviderId, Provider> = {
   librewxr: {
-    id: 'librewxr', name: 'LibreWXR', index: 'https://api.librewxr.net/public/weather-maps.json', tileHost: 'https://api.librewxr.net', maxzoom: 10,
+    id: 'librewxr', name: 'LibreWXR', index: 'https://api.librewxr.net/public/weather-maps.json', tileHost: 'https://api.librewxr.net', maxzoom: 7,
     credit: 'LibreWXR (CC BY 4.0)', creditUrl: 'https://github.com/JoshuaKimsey/LibreWXR',
     coverage: 'האזור הבהיר הוא המקום שיש בו רדאר אמיתי. מחוצה לו התמונה היא הערכה מלוויין וממודל, לא רדאר.',
     about: 'פרויקט קוד פתוח צעיר עם מתחזק יחיד, בלי התחייבות לזמינות.',
