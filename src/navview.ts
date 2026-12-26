@@ -96,7 +96,6 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
 
   // ---------- מבנה המסך ----------
   const mapEl = h('div', { id: 'map', dir: 'ltr' });
-  mapEl.classList.toggle('navdark', !!settings.nav.dark);
   const alertBox = h('div', { class: 'nav-alert hidden', role: 'alert' });
   const noteBox = h('div', { class: 'nav-note hidden', role: 'status' });
   const summary = h('div', { class: 'nav-summary' });
@@ -514,7 +513,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       radarCtl.el,
       h('div', { class: 'toggles' },
         trip ? h('label', {}, 'התראת ירידה מהמסלול מעל ', thr) : null,
-        toggle('מפה כהה (פחות סנוור, חוסך סוללה במסך OLED)', !!settings.nav.dark, (v) => { settings.nav.dark = v; mapEl.classList.toggle('navdark', v); save(); }),
+        toggle('מפה כהה (פחות סנוור, חוסך סוללה במסך OLED)', !!settings.nav.dark, (v) => { settings.nav.dark = v; map?.setDark(v); save(); }),
         toggle('צליל התראה', settings.nav.sound, (v) => { settings.nav.sound = v; if (v) unlockAudio(); save(); }),
         wakeState === 'unsupported' ? null : toggle('השאר מסך דלוק', settings.nav.keepAwake, (v) => { settings.nav.keepAwake = v; save(); if (v) void acquireWake(); else releaseWake(); })),
       manual
@@ -561,6 +560,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     { nav: true, center, zoom: center ? 13 : undefined });
   if (disposed) { map?.destroy(); return () => {}; }
   map?.onClick(onMapClick);
+  map?.setDark(!!settings.nav.dark);
   map?.whenIdle(() => {
     if (disposed || !map || !trip || !d) return;
     // בדיקה חד-פעמית של המסלול מול השטחים הצבאיים שבאריחים שנטענו (רק מה שבתצוגה)

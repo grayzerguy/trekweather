@@ -209,6 +209,5 @@ details.folder > summary { font-weight: 800; font-size: 1.1rem; padding: 10px 4p
 .effort-legend i { width: 18px; height: 5px; border-radius: 3px; display: inline-block; }
 
 /* מפה כהה בניווט: היפוך בהירות עם שמירה על הגוונים */
-#map.navdark canvas.maplibregl-canvas { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.92); }
 
 .warn { color: #b45309; font-weight: 600; }

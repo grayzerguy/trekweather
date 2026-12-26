@@ -10,6 +10,7 @@ import { indexAtDistance } from './geo';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import { cachedFetch, freshJson } from './mapcache';
 import { slopeRgba, type Dem } from './terrain';
+import { darkPaint, keepsColors } from './darkmap';
 import { DEM_MAXZOOM, DEM_MINZOOM, DEM_TILES, MAP_MINZOOM, STYLE_URL } from './offline';
 import { extraRegionIds, hasLocalBase, openRegion, REGION_BOUNDS, regionBaseTile, regionTrailTile } from './regionmap';
 
@@ -99,6 +100,8 @@ export interface RouteMap {
   setRisk(points: PointAssessment[] | null): void;
   setCursor(distM: number | null): void;
   setLayers(layers: Layers): void;
+  /** מפה כהה: מפת הבסיס מתהפכת, שכבות המידע (רדאר, שלג, שיפועים, המסלול) נשארות בצבעיהן */
+  setDark(on: boolean): void;
   setTrails(trails: Trails | null): void;
   setPosition(pos: Position | null, follow?: boolean): void;
   /** חץ כיוון על נקודת המיקום, במעלות מהצפון. null מסתיר אותו. */
@@ -316,6 +319,29 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), opts.nav ? 'bottom-right' : 'bottom-left');
 
   let loaded = false;
+  let dark = false;
+  let darkApplied = false;
+  const lightPaint = new Map<string, unknown>(); // "שכבה|מאפיין" -> הערך המקורי
+  function applyDark() {
+    if (dark === darkApplied) return;
+    if (dark) {
+      for (const l of map.getStyle().layers ?? []) {
+        if (keepsColors(l.id, l.type)) continue;
+        for (const [prop, val] of Object.entries((l as any).paint ?? {})) {
+          if (!prop.endsWith('-color') || val == null) continue;
+          lightPaint.set(`${l.id}|${prop}`, val);
+          try { map.setPaintProperty(l.id, prop as any, darkPaint(val) as any); } catch { /* מאפיין שאינו ניתן לשינוי: נשאר כמו שהוא */ }
+        }
+      }
+    } else {
+      for (const [k, val] of lightPaint) {
+        const [id, prop] = k.split('|');
+        try { if (map.getLayer(id)) map.setPaintProperty(id, prop as any, val as any); } catch { /* השכבה הוסרה */ }
+      }
+      lightPaint.clear();
+    }
+    darkApplied = dark;
+  }
   let failed = false;
   let pending: PointAssessment[] | null = null;
   let layers = initial;
@@ -415,6 +441,7 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
 
   map.on('load', () => {
     loaded = true;
+    applyDark();
     // במסך הניווט הקרדיט מתחיל מכווץ (נפתח בלחיצה על ⓘ), כדי לא להסתיר את המפה והכפתורים
     if (opts.nav) {
       const attrib = container.querySelector('.maplibregl-ctrl-attrib');
@@ -508,6 +535,10 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     setLayers(l) {
       layers = l;
       if (loaded) applyLayers();
+    },
+    setDark(on) {
+      dark = on;
+      if (loaded) applyDark();
     },
     setTrails(t) {
       trails = t;
