@@ -8,7 +8,9 @@ import { parseGpx } from './gpx';
 import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
 import { createMap, fetchDemTile, type RouteMap } from './map';
 import { addFix, compassName, OffRouteMonitor, OFF_ROUTE_DEFAULTS, recentSpeedKmh, remaining, smoothAngle, trackStats, trackToGpx, type GpsFix, type Track, JumpDetector } from './nav';
-import { measureStats } from './measure';
+import { alongRoute, ascDesc, measureStats, walkMinutes } from './measure';
+import { fetchGraph, routingBbox, RouterError, type Graph } from './router';
+import { densify } from './planner';
 import { demSampler } from './terrain';
 import { drawProfile, effortLegend, slopeLegend, snowLegend } from './profile';
 import { derive, reverseTrip, tripFromGpx, type Derived } from './route';
@@ -101,49 +103,123 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   const alertBox = h('div', { class: 'nav-alert hidden', role: 'alert' });
   const noteBox = h('div', { class: 'nav-note hidden', role: 'status' });
   // ---------- מדידת מרחק מנקודה לנקודה ----------
+  type MLeg = { coords: [number, number][]; lengthM: number; kind: 'route' | 'trail' | 'air'; asc: number | null; desc: number | null };
+  const ON_ROUTE_M = 40, TRAIL_SNAP_M = 150;
   let measure: [number, number][] | null = null; // [lat, lon]; null = כלי המדידה סגור
-  let measureEle: (number | null)[] = [];
+  let mLegs: MLeg[] = [];
+  let mMode: 'walk' | 'air' = 'walk';
+  let mBusy = false, mMsg = '', mGen = 0;
+  let mGraph: Graph | null = null;
   const measureBox = h('div', { class: 'nav-measure hidden', role: 'status' });
   const sampleEle = demSampler(fetchDemTile, 12);
   const measureBtn = h('button', { class: 'fab', 'aria-label': 'מדידת מרחק על המפה', onclick: () => { if (measure) closeMeasure(); else openMeasure(); } }, '📏');
   function drawMeasure() {
-    const pts = (measure ?? []).map(([la, lo]) => [lo, la] as [number, number]);
-    map?.setDraft(pts, pts);
+    const line = mLegs.flatMap((l) => l.coords);
+    map?.setDraft(line, (measure ?? []).map(([la, lo]) => [lo, la] as [number, number]));
   }
-  function openMeasure() { measure = []; measureEle = []; picking = false; follow = false; expanded = false; drawMeasure(); render(); }
-  function closeMeasure() { measure = null; measureEle = []; map?.setDraft([], []); render(); }
-  function addMeasure(lat: number, lon: number) {
-    if (!measure) return;
-    measure.push([lat, lon]);
-    const i = measure.length - 1, mine = measure;
-    measureEle[i] = null;
-    // הפרש הגובה מגיע מנתוני הגובה של המפה; בלי רשת ובלי אריח שמור הוא פשוט לא יוצג
-    sampleEle(lat, lon).then((e) => { if (measure === mine && Number.isFinite(e)) { measureEle[i] = e; renderMeasure(); } }).catch(() => {});
+  function resetMeasure() { mLegs = []; mBusy = false; mMsg = ''; mGen++; }
+  function openMeasure() { measure = []; resetMeasure(); picking = false; follow = false; expanded = false; drawMeasure(); render(); }
+  function closeMeasure() { measure = null; resetMeasure(); map?.setDraft([], []); render(); }
+  /** גרף שבילים שמכסה את שתי הנקודות; מוריד חדש רק כשצריך */
+  async function measureGraph(points: { lat: number; lon: number }[]): Promise<Graph> {
+    if (mGraph && points.every((p) => mGraph!.contains(p.lat, p.lon, 0.004))) return mGraph;
+    const box = routingBbox(points);
+    if (!box) throw new RouterError('הנקודות רחוקות מדי זו מזו למדידה בשבילים. הוסף נקודת ביניים, או עבור לקו אווירי.');
+    if (!navigator.onLine) throw new RouterError('אין רשת, ולכן אי אפשר למדוד לאורך שבילים שאינם במסלול הטעון. אפשר לעבור לקו אווירי.');
+    mGraph = await fetchGraph(box);
+    return mGraph;
+  }
+  /** עלייה וירידה לקטע שאינו על המסלול הטעון: דוגמים גבהים לאורכו מנתוני הגובה של המפה */
+  function sampleLeg(leg: MLeg) {
+    const pts = densify(leg.coords, 40);
+    const step = Math.max(1, Math.ceil(pts.length / 150));
+    const pick = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
+    Promise.all(pick.map(([lo, la]) => sampleEle(la, lo).catch(() => null))).then((es) => {
+      const r = ascDesc(es);
+      if (r && mLegs.includes(leg)) { leg.asc = r.asc; leg.desc = r.desc; renderMeasure(); }
+    }).catch(() => {});
+  }
+  async function addMeasure(lat: number, lon: number) {
+    if (!measure || mBusy) return;
+    const prev = measure[measure.length - 1] as [number, number] | undefined;
+    mMsg = '';
+    if (!prev) { measure.push([lat, lon]); drawMeasure(); return renderMeasure(); }
+    let leg: MLeg | null = null;
+    let from = prev, to: [number, number] = [lat, lon];
+    if (mMode === 'air') {
+      leg = { coords: [[prev[1], prev[0]], [lon, lat]], lengthM: measureStats([prev, to]).totalM, kind: 'air', asc: null, desc: null };
+    } else {
+      // 1. שתי הנקודות על המסלול הטעון: מודדים לאורכו, גם בלי רשת
+      if (trip && d) {
+        const a = nearestOnRoute(trip.lat, trip.lon, d.dist, prev[0], prev[1]), b = nearestOnRoute(trip.lat, trip.lon, d.dist, lat, lon);
+        if (a && b && a.offM <= ON_ROUTE_M && b.offM <= ON_ROUTE_M) {
+          const r = alongRoute(trip.lat, trip.lon, d.dist, a, b);
+          const fwd = a.alongM <= b.alongM;
+          const ad = d.hasEle && r.iLo >= 0 ? ascDesc(d.ele.slice(r.iLo, r.iHi + 1)) : d.hasEle ? { asc: 0, desc: 0 } : null;
+          leg = { coords: r.coords, lengthM: r.lengthM, kind: 'route', asc: ad ? (fwd ? ad.asc : ad.desc) : null, desc: ad ? (fwd ? ad.desc : ad.asc) : null };
+          from = [a.lat, a.lon]; to = [b.lat, b.lon];
+        }
+      }
+      // 2. אחרת: לאורך שבילים ודרכים מ-OpenStreetMap
+      if (!leg) {
+        const gen = mGen, mine = measure;
+        mBusy = true; mMsg = 'מחפש שבילים…'; renderMeasure();
+        try {
+          const g = await measureGraph([{ lat: prev[0], lon: prev[1] }, { lat, lon }]);
+          if (gen !== mGen || measure !== mine) return;
+          const sf = g.snap(prev[0], prev[1], TRAIL_SNAP_M), st = g.snap(lat, lon, TRAIL_SNAP_M);
+          const r = sf && st ? g.route(sf, st) : null;
+          if (!sf || !st) mMsg = `אין שביל או דרך ב-OpenStreetMap עד ${TRAIL_SNAP_M} מ' מ${sf ? 'הנקודה הזו' : 'הנקודה הקודמת'}. גע על השביל עצמו, או עבור לקו אווירי.`;
+          else if (!r) mMsg = 'לא נמצא חיבור בשבילים בין שתי הנקודות. נסה נקודה קרובה יותר, או עבור לקו אווירי.';
+          else { leg = { coords: r.coords, lengthM: r.lengthM, kind: 'trail', asc: null, desc: null }; from = [sf.lat, sf.lon]; to = [st.lat, st.lon]; mMsg = ''; }
+        } catch (e) {
+          if (gen !== mGen) return;
+          mMsg = e instanceof RouterError ? e.message : 'חיפוש השבילים נכשל: ' + (e as Error).message;
+        }
+        mBusy = false;
+        if (!leg) return renderMeasure();
+      }
+    }
+    // הנקודות מוצגות במקום שבו המדידה מתחילה ונגמרת בפועל (על השביל), לא במקום המדויק של האצבע
+    if (mLegs.length === 0) measure[0] = from;
+    measure.push(to); mLegs.push(leg);
+    if (leg.kind !== 'route') sampleLeg(leg);
     drawMeasure(); renderMeasure();
   }
   function renderMeasure() {
     measureBtn.classList.toggle('on', !!measure);
     if (!measure) { measureBox.classList.add('hidden'); return; }
     measureBox.classList.remove('hidden');
-    const st = measureStats(measure);
     const n = measure.length;
-    const e0 = measureEle[0], e1 = measureEle[n - 1];
+    const total = mLegs.reduce((a, l) => a + l.lengthM, 0);
     const lines: (Node | string | null)[] = [];
-    if (n === 0) lines.push(h('div', {}, 'מדידת מרחק: גע במפה בנקודה הראשונה.'));
-    else if (n === 1) lines.push(h('div', {}, 'גע במפה בנקודה הבאה.'));
-    else {
-      lines.push(h('div', { class: 'big' }, dist(st.totalM)));
-      const bits = [`כיוון ${compassName(st.lastBearing!)} (${Math.round(st.lastBearing!)}°)`];
-      if (n > 2) bits.unshift(`${n - 1} קטעים, אחרון ${dist(st.legs[n - 2])}`, `בקו ישר מההתחלה ${dist(st.directM)}`);
-      if (e0 != null && e1 != null) bits.push(`הפרש גובה ${e1 - e0 >= 0 ? '+' : '−'}${Math.abs(Math.round(e1 - e0))} מ׳`);
+    const modeBtn = (m: 'walk' | 'air', label: string) => h('button', { class: 'small' + (mMode === m ? ' primary' : ''), 'aria-pressed': String(mMode === m), onclick: () => { mMode = m; mMsg = ''; renderMeasure(); } }, label);
+    lines.push(h('div', { class: 'row', style: 'gap:6px;margin-bottom:6px' }, modeBtn('walk', 'הליכה בשבילים'), modeBtn('air', 'קו אווירי')));
+    if (n === 0) lines.push(h('div', {}, 'גע במפה בנקודה הראשונה.'));
+    else if (n === 1 && !mBusy) lines.push(h('div', {}, 'גע במפה בנקודה הבאה.'));
+    if (mLegs.length) {
+      lines.push(h('div', { class: 'big' }, dist(total)));
+      const kinds = new Set(mLegs.map((l) => l.kind));
+      const names = { route: 'לאורך המסלול הטעון', trail: 'לאורך שבילים מ-OpenStreetMap (לא מאומת)', air: 'קו אווירי' };
+      const bits: string[] = [[...kinds].map((k) => names[k]).join(' + ')];
+      const known = mLegs.every((l) => l.asc != null && l.desc != null);
+      if (known) {
+        const asc = mLegs.reduce((a, l) => a + l.asc!, 0), desc = mLegs.reduce((a, l) => a + l.desc!, 0);
+        bits.push(`עלייה ${Math.round(asc)} מ׳, ירידה ${Math.round(desc)} מ׳`);
+        if (!kinds.has('air')) { const m = walkMinutes(total, asc); bits.push(`${m < 60 ? `כ-${m} דק׳` : `כ-${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} שעות`} הליכה (4 קמ"ש ועוד שעה לכל 600 מ׳ עלייה)`); }
+      }
+      const st = measureStats(measure);
+      if (!(kinds.size === 1 && kinds.has('air') && mLegs.length === 1)) bits.push(`בקו אווירי ${dist(st.directM)}`);
+      else bits.push(`כיוון ${compassName(st.lastBearing!)} (${Math.round(st.lastBearing!)}°)`);
+      if (mLegs.length > 1) bits.push(`${mLegs.length} קטעים, אחרון ${dist(mLegs[mLegs.length - 1].lengthM)}`);
       lines.push(h('div', { class: 'sub' }, bits.join(' · ')));
-      lines.push(h('div', { class: 'sub muted' }, 'קו אווירי, לא אורך ההליכה בשביל.'));
     }
+    if (mMsg) lines.push(h('div', { class: 'sub' + (mBusy ? ' muted' : ' warn') }, mMsg));
     set(measureBox, ...lines,
       h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap' },
-        fix && !suspect ? h('button', { class: 'small', onclick: () => addMeasure(fix!.lat, fix!.lon) }, n ? 'עד המיקום שלי' : 'מהמיקום שלי') : null,
-        n ? h('button', { class: 'small', onclick: () => { measure!.pop(); measureEle.pop(); drawMeasure(); renderMeasure(); } }, 'בטל נקודה') : null,
-        n ? h('button', { class: 'small', onclick: () => { measure = []; measureEle = []; drawMeasure(); renderMeasure(); } }, 'נקה') : null,
+        fix && !suspect ? h('button', { class: 'small', disabled: mBusy, onclick: () => void addMeasure(fix!.lat, fix!.lon) }, n ? 'עד המיקום שלי' : 'מהמיקום שלי') : null,
+        n ? h('button', { class: 'small', disabled: mBusy, onclick: () => { measure!.pop(); if (mLegs.length > measure!.length - 1) mLegs.pop(); mMsg = ''; drawMeasure(); renderMeasure(); } }, 'בטל נקודה') : null,
+        n ? h('button', { class: 'small', onclick: () => { measure = []; resetMeasure(); drawMeasure(); renderMeasure(); } }, 'נקה') : null,
         h('button', { class: 'small', onclick: () => closeMeasure() }, 'סגור')));
   }
   const summary = h('div', { class: 'nav-summary' });
@@ -346,7 +422,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     milNow = hit;
   }
   function onMapClick(lat: number, lon: number) {
-    if (measure) return addMeasure(lat, lon);
+    if (measure) return void addMeasure(lat, lon);
     if (!picking) return;
     picking = false;
     manual = true;
