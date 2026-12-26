@@ -11,6 +11,7 @@ import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import { cachedFetch, freshJson } from './mapcache';
 import { slopeRgba, type Dem } from './terrain';
 import { darkPaint, keepsColors } from './darkmap';
+import { blurRgba } from './smooth';
 import { DEM_MAXZOOM, DEM_MINZOOM, DEM_TILES, MAP_MINZOOM, STYLE_URL } from './offline';
 import { extraRegionIds, hasLocalBase, openRegion, REGION_BOUNDS, regionBaseTile, regionTrailTile } from './regionmap';
 
@@ -70,6 +71,29 @@ function setupProtocols() {
     c.getContext('2d')!.putImageData(new ImageData(slopeRgba(t, +m[1], +m[3]) as any, t.width, t.height), 0, 0);
     const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('png'))), 'image/png'));
     return { data: await blob.arrayBuffer() };
+  });
+  // רדאר מוחלק: מורידים את האריח, מטשטשים מעט ומחזירים PNG. בכל תקלה מוחזר האריח המקורי.
+  maplibregl.addProtocol('twsmooth', async (params, abort) => {
+    const res = await fetch(params.url.replace(/^twsmooth:\/\//, ''), { signal: abort.signal });
+    if (!res.ok) throw new Error(`radar tile ${res.status}`);
+    const raw = await res.arrayBuffer();
+    try {
+      const bmp = await createImageBitmap(new Blob([raw], { type: 'image/png' }));
+      const c = document.createElement('canvas');
+      c.width = bmp.width; c.height = bmp.height;
+      const g = c.getContext('2d', { willReadFrequently: true })!;
+      g.drawImage(bmp, 0, 0);
+      const img = g.getImageData(0, 0, c.width, c.height);
+      // אריח ריק לגמרי: אין מה לטשטש
+      let any = false;
+      for (let i = 3; i < img.data.length; i += 4) if (img.data[i]) { any = true; break; }
+      if (!any) return { data: raw };
+      g.putImageData(new ImageData(blurRgba(img.data, c.width, c.height) as any, c.width, c.height), 0, 0);
+      const blob = await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('png'))), 'image/png'));
+      return { data: await blob.arrayBuffer() };
+    } catch {
+      return { data: raw };
+    }
   });
   maplibregl.addProtocol(dem.sharedDemProtocolId, dem.sharedDemProtocolV4);
   maplibregl.addProtocol(dem.contourProtocolId, dem.contourProtocolV4);
@@ -426,7 +450,7 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
       if (i !== radar!.index && !radar!.preload) return;
       if (radarLayers.has(url)) return;
       const id = `radar-img-${++radarSeq}`;
-      map.addSource(id, { type: 'raster', tiles: [url], tileSize: 256, maxzoom: radar!.maxzoom });
+      map.addSource(id, { type: 'raster', tiles: ['twsmooth://' + url], tileSize: 256, maxzoom: radar!.maxzoom });
       map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': 0, 'raster-fade-duration': 0 } }, before);
       radarLayers.set(url, id);
     });
