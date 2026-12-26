@@ -129,6 +129,10 @@ html.navmode footer { display: none; }
 .nav-alert .sub { font-weight: 500; font-size: 0.9rem; }
 .nav-note { top: calc(env(safe-area-inset-top) + 66px); background: var(--l1bg); border: 2px solid var(--l1); font-size: 0.95rem; }
 .nav-alert:not(.hidden) + .nav-note { top: calc(env(safe-area-inset-top) + 150px); }
+.nav-measure { position: absolute; inset-inline-start: 8px; inset-inline-end: 74px; bottom: calc(env(safe-area-inset-bottom) + 118px); z-index: 3; background: var(--card); color: var(--fg); border: 2px solid #6a3df0; border-radius: 12px; padding: 8px 10px; box-shadow: 0 2px 8px rgba(0,0,0,.35); font-size: 0.95rem; }
+.nav-measure .big { font-size: 1.7rem; font-weight: 800; line-height: 1.1; }
+.nav-measure .sub { font-size: 0.85rem; }
+.nav-measure button.small { min-height: 36px; padding: 4px 10px; font-size: 0.9rem; }
 .nav-fabs { position: absolute; inset-inline-end: 8px; bottom: calc(env(safe-area-inset-bottom) + 118px); display: flex; flex-direction: column; gap: 10px; z-index: 3; }
 .fab { width: 54px; height: 54px; min-height: 54px; border-radius: 50%; padding: 0; font-size: 1.5rem; background: var(--card); color: var(--fg); border: 2px solid var(--line); box-shadow: 0 2px 6px rgba(0,0,0,.35); }
 .fab.on { background: #0a84ff; color: #fff; border-color: #fff; }

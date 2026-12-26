@@ -6,8 +6,10 @@ import { download, fmt, h, km, num, set } from './dom';
 import { floodLevel } from './flood';
 import { parseGpx } from './gpx';
 import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
-import { createMap, type RouteMap } from './map';
+import { createMap, fetchDemTile, type RouteMap } from './map';
 import { addFix, compassName, OffRouteMonitor, OFF_ROUTE_DEFAULTS, recentSpeedKmh, remaining, smoothAngle, trackStats, trackToGpx, type GpsFix, type Track, JumpDetector } from './nav';
+import { measureStats } from './measure';
+import { demSampler } from './terrain';
 import { drawProfile, effortLegend, slopeLegend, snowLegend } from './profile';
 import { derive, reverseTrip, tripFromGpx, type Derived } from './route';
 import { areaAt } from './areas';
@@ -98,6 +100,52 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   const mapEl = h('div', { id: 'map', dir: 'ltr' });
   const alertBox = h('div', { class: 'nav-alert hidden', role: 'alert' });
   const noteBox = h('div', { class: 'nav-note hidden', role: 'status' });
+  // ---------- מדידת מרחק מנקודה לנקודה ----------
+  let measure: [number, number][] | null = null; // [lat, lon]; null = כלי המדידה סגור
+  let measureEle: (number | null)[] = [];
+  const measureBox = h('div', { class: 'nav-measure hidden', role: 'status' });
+  const sampleEle = demSampler(fetchDemTile, 12);
+  const measureBtn = h('button', { class: 'fab', 'aria-label': 'מדידת מרחק על המפה', onclick: () => { if (measure) closeMeasure(); else openMeasure(); } }, '📏');
+  function drawMeasure() {
+    const pts = (measure ?? []).map(([la, lo]) => [lo, la] as [number, number]);
+    map?.setDraft(pts, pts);
+  }
+  function openMeasure() { measure = []; measureEle = []; picking = false; follow = false; expanded = false; drawMeasure(); render(); }
+  function closeMeasure() { measure = null; measureEle = []; map?.setDraft([], []); render(); }
+  function addMeasure(lat: number, lon: number) {
+    if (!measure) return;
+    measure.push([lat, lon]);
+    const i = measure.length - 1, mine = measure;
+    measureEle[i] = null;
+    // הפרש הגובה מגיע מנתוני הגובה של המפה; בלי רשת ובלי אריח שמור הוא פשוט לא יוצג
+    sampleEle(lat, lon).then((e) => { if (measure === mine && Number.isFinite(e)) { measureEle[i] = e; renderMeasure(); } }).catch(() => {});
+    drawMeasure(); renderMeasure();
+  }
+  function renderMeasure() {
+    measureBtn.classList.toggle('on', !!measure);
+    if (!measure) { measureBox.classList.add('hidden'); return; }
+    measureBox.classList.remove('hidden');
+    const st = measureStats(measure);
+    const n = measure.length;
+    const e0 = measureEle[0], e1 = measureEle[n - 1];
+    const lines: (Node | string | null)[] = [];
+    if (n === 0) lines.push(h('div', {}, 'מדידת מרחק: גע במפה בנקודה הראשונה.'));
+    else if (n === 1) lines.push(h('div', {}, 'גע במפה בנקודה הבאה.'));
+    else {
+      lines.push(h('div', { class: 'big' }, dist(st.totalM)));
+      const bits = [`כיוון ${compassName(st.lastBearing!)} (${Math.round(st.lastBearing!)}°)`];
+      if (n > 2) bits.unshift(`${n - 1} קטעים, אחרון ${dist(st.legs[n - 2])}`, `בקו ישר מההתחלה ${dist(st.directM)}`);
+      if (e0 != null && e1 != null) bits.push(`הפרש גובה ${e1 - e0 >= 0 ? '+' : '−'}${Math.abs(Math.round(e1 - e0))} מ׳`);
+      lines.push(h('div', { class: 'sub' }, bits.join(' · ')));
+      lines.push(h('div', { class: 'sub muted' }, 'קו אווירי, לא אורך ההליכה בשביל.'));
+    }
+    set(measureBox, ...lines,
+      h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap' },
+        fix && !suspect ? h('button', { class: 'small', onclick: () => addMeasure(fix!.lat, fix!.lon) }, n ? 'עד המיקום שלי' : 'מהמיקום שלי') : null,
+        n ? h('button', { class: 'small', onclick: () => { measure!.pop(); measureEle.pop(); drawMeasure(); renderMeasure(); } }, 'בטל נקודה') : null,
+        n ? h('button', { class: 'small', onclick: () => { measure = []; measureEle = []; drawMeasure(); renderMeasure(); } }, 'נקה') : null,
+        h('button', { class: 'small', onclick: () => closeMeasure() }, 'סגור')));
+  }
   const summary = h('div', { class: 'nav-summary' });
   const details = h('div', { class: 'nav-details hidden' });
   const canvas = h('canvas', { class: 'profile', role: 'img', 'aria-label': 'פרופיל גובה עם המיקום הנוכחי' });
@@ -114,8 +162,8 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       h('div', { class: 'nav-title' }, trip ? trip.name : 'TrekWeather'),
       searchButton(() => map?.center() ?? null, (t) => { follow = false; renderFabs(); map?.showPlace(t); }),
       trip ? null : h('a', { class: 'btn icon', href: '#/settings', 'aria-label': 'הגדרות' }, '⚙')),
-    alertBox, noteBox,
-    h('div', { class: 'nav-fabs' }, followBtn, compassBtn, fitBtn, recBtn),
+    alertBox, noteBox, measureBox,
+    h('div', { class: 'nav-fabs' }, measureBtn, followBtn, compassBtn, fitBtn, recBtn),
     h('div', { class: 'nav-sheet' }, handle, summary, details),
   );
   document.documentElement.classList.add('navmode');
@@ -298,6 +346,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     milNow = hit;
   }
   function onMapClick(lat: number, lon: number) {
+    if (measure) return addMeasure(lat, lon);
     if (!picking) return;
     picking = false;
     manual = true;
@@ -379,6 +428,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   // ---------- תצוגה ----------
   const cell = (value: string, label: string, cls = '') => h('div', { class: cls }, h('b', {}, num(value)), h('span', {}, label));
   function renderFabs() {
+    renderMeasure();
     followBtn.classList.toggle('on', watchId != null && follow);
     followBtn.classList.toggle('off', watchId == null);
     compassBtn.classList.toggle('on', settings.nav.headingUp);
