@@ -216,12 +216,20 @@ details.folder > summary { font-weight: 800; font-size: 1.1rem; padding: 10px 4p
 
 .warn { color: #b45309; font-weight: 600; }
 
-.nav-pointwx { border-color: #0a84ff; max-height: 44%; overflow-y: auto; }
-.nav-pointwx .wx-now { display: flex; gap: 10px; align-items: center; margin: 4px 0; }
-.nav-pointwx .wx-scroll { max-height: 130px; overflow-y: auto; margin: 6px 0; border: 1px solid var(--line); border-radius: 8px; }
-.wx-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-.wx-table th, .wx-table td { padding: 4px 6px; text-align: start; border-bottom: 1px solid var(--line); }
-.wx-table thead th { position: sticky; top: 0; background: var(--card); }
-.wx-table tr.lv1 td:last-child { color: var(--l1); font-weight: 700; }
-.wx-table tr.lv2 td:last-child { color: var(--l2); font-weight: 700; }
-.wx-table tr.lv3 td:last-child { color: var(--l3); font-weight: 700; }
+.nav-pointwx { border-color: #0a84ff; max-height: 62%; overflow-y: auto; inset-inline-end: 8px; bottom: calc(env(safe-area-inset-bottom) + 96px); z-index: 4; }
+.nav-pointwx .wx-now { display: flex; gap: 8px; align-items: center; margin: 2px 0 6px; font-size: 0.9rem; }
+.nav-pointwx .wx-now .ico { font-size: 1.8rem; }
+.wx-strip { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--line); border-radius: 8px; }
+.wx-strip table { border-collapse: collapse; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.wx-strip th { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--card); text-align: start; font-weight: 600; font-size: 0.75rem; padding: 2px 6px; white-space: nowrap; border-inline-end: 1px solid var(--line); }
+.wx-strip td { min-width: 38px; height: 26px; padding: 2px 3px; text-align: center; white-space: nowrap; }
+.wx-strip td.daystart { border-inline-start: 2px solid var(--fg); }
+.wx-strip tr.day td { font-weight: 800; font-size: 0.8rem; text-align: start; overflow: visible; }
+.wx-strip td.nowcol { font-weight: 800; font-size: 0.75rem; }
+.wx-strip td.ico { font-size: 1.15rem; }
+.wx-strip tr.risk td { height: 8px; padding: 0; }
+.wx-strip td.lvbar.lv0 { background: var(--l0, #2e9e4f); opacity: .55; }
+.wx-strip td.lvbar.lv1 { background: var(--l1); }
+.wx-strip td.lvbar.lv2 { background: var(--l2); }
+.wx-strip td.lvbar.lv3 { background: var(--l3); }
+.wx-strip td.lvbar.lvx { background: var(--line); }

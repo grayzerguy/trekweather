@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fetchPointWx, wxTimes } from '../src/pointwx';
+import { addSaved, buildWx, fetchPointWx, nearestSaved, wxTimes, type SavedWx } from '../src/pointwx';
 import { DEFAULT_SETTINGS } from '../src/settings';
 
 describe('point weather', () => {
@@ -24,7 +24,16 @@ describe('point weather', () => {
       hourly[`precipitation_${m}`] = time.map(() => 0);
     }
     const fetchFn = async () => new Response(JSON.stringify({ latitude: 32.9, longitude: 35.7, elevation: 300, hourly }), { status: 200 });
-    const w = await fetchPointWx(32.9, 35.7, 300, DEFAULT_SETTINGS, now, fetchFn as any);
+    const r = await fetchPointWx(32.9, 35.7, 300, DEFAULT_SETTINGS, now, fetchFn as any, 'המיקום שלי');
+    const w = r.wx;
+    expect(r.save.label).toBe('המיקום שלי');
+    // אותה תחזית, נקראת מהשמורה 6 שעות אחר כך: 'עכשיו' מתקדם, והגיל נשאר לפי שעת המשיכה
+    const later = buildWx(r.save, DEFAULT_SETTINGS.thresholds, now + 6 * 3600000, { reason: 'אין רשת.', offM: 0 });
+    expect(later.rows[0].arriveUtc).toBe(now + 6 * 3600000);
+    expect(later.rows[0].missing).toBe(false);
+    expect(later.forecast.fetchedAt).toBe(r.save.forecast.fetchedAt);
+    // אחרי שהשמורה כבר לא מכסה את השעות הקרובות, כל השורות חסרות ולא מומצא נתון
+    expect(buildWx(r.save, DEFAULT_SETTINGS.thresholds, now + 40 * 3600000).rows.every((x) => x.missing)).toBe(true);
     expect(w.tz).toBe('Asia/Jerusalem');
     expect(w.rows[0].missing).toBe(false);
     expect(w.rows[0].temp.median).toBe(12);
@@ -33,5 +42,32 @@ describe('point weather', () => {
   it('fails loudly when the source fails', async () => {
     const fetchFn = async () => new Response('{}', { status: 500 });
     await expect(fetchPointWx(32.9, 35.7, null, DEFAULT_SETTINGS, Date.now(), fetchFn as any)).rejects.toThrow();
+  });
+  it('keeps one saved forecast per point, newest first, and finds the nearest one in range', () => {
+    const mk = (lat: number, lon: number, label = ''): SavedWx => ({ lat, lon, ele: null, tz: 'Asia/Jerusalem', forecast: { fetchedAt: 1, models: [], modelRuns: {}, points: [] }, label });
+    let list = addSaved([], mk(32.9, 35.7, 'a'));
+    list = addSaved(list, mk(32.5, 35.2, 'b'));
+    list = addSaved(list, mk(32.9005, 35.7, 'a2')); // כ-55 מ' מהראשונה: מחליפה אותה
+    expect(list.map((x) => x.label)).toEqual(['a2', 'b']);
+    for (let i = 0; i < 20; i++) list = addSaved(list, mk(30 + i * 0.1, 35));
+    expect(list).toHaveLength(12);
+    const two = [mk(32.9, 35.7, 'near'), mk(32.5, 35.2, 'far')];
+    expect(nearestSaved(two, 32.91, 35.7)!.item.label).toBe('near');
+    expect(nearestSaved(two, 32.91, 35.7)!.offM).toBeGreaterThan(1000);
+    expect(nearestSaved(two, 33.5, 35.7)).toBeNull();
+  });
+});
+
+import { tempColor, wxIcon } from '../src/pointwx';
+describe('hourly strip helpers', () => {
+  it('maps WMO codes to icons, with night variants only for clear skies', () => {
+    expect(wxIcon(0, false)).toBe('☀️'); expect(wxIcon(0, true)).toBe('🌙');
+    expect(wxIcon(3, true)).toBe('☁️'); expect(wxIcon(63, false)).toBe('🌧');
+    expect(wxIcon(73, false)).toBe('🌨'); expect(wxIcon(96, true)).toBe('⛈'); expect(wxIcon(null, false)).toBe('·');
+  });
+  it('colours temperature from blue (cold) to red (hot)', () => {
+    const hue = (t: number) => Number(/hsl\((\d+)/.exec(tempColor(t))![1]);
+    expect(hue(-10)).toBeGreaterThan(200); expect(hue(40)).toBeLessThan(20); expect(hue(5)).toBeGreaterThan(hue(25));
+    expect(tempColor(null)).toBe('transparent');
   });
 });

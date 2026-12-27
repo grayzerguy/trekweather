@@ -8,7 +8,7 @@ import { parseGpx } from './gpx';
 import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
 import { createMap, fetchDemTile, type RouteMap } from './map';
 import { addFix, compassName, OffRouteMonitor, OFF_ROUTE_DEFAULTS, recentSpeedKmh, remaining, smoothAngle, trackStats, trackToGpx, type GpsFix, type Track, JumpDetector } from './nav';
-import { fetchPointWx, renderPointWx, type PointWx } from './pointwx';
+import { addSaved, buildWx, fetchPointWx, nearestSaved, renderPointWx, SAVED_WX_KEY, type PointWx, type SavedWx } from './pointwx';
 import { ForecastError } from './openmeteo';
 import { alongRoute, ascDesc, measureStats, walkMinutes } from './measure';
 import { fetchGraph, routingBbox, RouterError, type Graph } from './router';
@@ -19,7 +19,7 @@ import { derive, reverseTrip, tripFromGpx, type Derived } from './route';
 import { areaAt } from './areas';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import type { Settings } from './settings';
-import { getTrip, listTracks, putTrack, putTrip } from './store';
+import { getKv, getTrip, listTracks, putKv, putTrack, putTrip } from './store';
 import { fmtAge, fmtDayTime, fmtDuration, fmtTime } from './tz';
 import type { Trip } from './types';
 
@@ -126,19 +126,32 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     if (fix && !suspect) void loadWx(fix.lat, fix.lon, 'המיקום שלי'); else renderWx();
   }
   function closeWx() { wxOpen = false; wxGen++; wxBusy = false; wx = null; map?.showPlace(null); render(); }
+  let wxSaved: SavedWx[] = [];
+  void getKv<SavedWx[]>(SAVED_WX_KEY).then((l) => { if (Array.isArray(l)) { wxSaved = l; if (wxOpen) renderWx(); } }).catch(() => {});
+  function showSaved(sv: SavedWx, reason: string, offM: number) {
+    wxGen++; wxBusy = false; wxErr = ''; wxLabel = sv.label || 'נקודה שמורה';
+    wx = buildWx(sv, settings.thresholds, Date.now(), { reason, offM });
+    renderWx();
+  }
   async function loadWx(lat: number, lon: number, label: string) {
     const gen = ++wxGen;
     wxBusy = true; wxErr = ''; wxLabel = label; renderWx();
     if (label !== 'המיקום שלי') { follow = false; map?.showPlace({ lat, lon, name: 'תחזית כאן' }); renderFabs(); } else map?.showPlace(null);
     try {
       const ele = await sampleEle(lat, lon).catch(() => null);
-      const r = await fetchPointWx(lat, lon, ele, settings);
+      const r = await fetchPointWx(lat, lon, ele, settings, Date.now(), undefined, label);
+      // נשמר לשימוש בלי רשת, גם אם בינתיים נבחרה נקודה אחרת
+      wxSaved = addSaved(wxSaved, r.save);
+      void putKv(SAVED_WX_KEY, wxSaved).catch(() => {});
       if (gen !== wxGen) return;
-      wx = r;
+      wx = r.wx;
     } catch (e) {
       if (gen !== wxGen) return;
+      const msg = e instanceof ForecastError ? e.message : 'משיכת התחזית נכשלה: ' + (e as Error).message;
+      const hit = nearestSaved(wxSaved, lat, lon);
+      if (hit) return showSaved(hit.item, navigator.onLine ? 'משיכת התחזית נכשלה.' : 'אין רשת.', hit.offM);
       wx = null;
-      wxErr = (e instanceof ForecastError ? e.message : 'משיכת התחזית נכשלה: ' + (e as Error).message) + ' אין תחזית להציג, וזה אינו אומר שמזג האוויר טוב.';
+      wxErr = msg + (wxSaved.length ? ' אין תחזית שמורה בקרבת הנקודה הזו (עד 5 ק"מ).' : ' אין תחזיות שמורות בטלפון.') + ' אין תחזית להציג, וזה אינו אומר שמזג האוויר טוב.';
     }
     wxBusy = false; renderWx();
   }
@@ -152,6 +165,9 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       wxErr ? h('div', { class: 'err', role: 'alert' }, wxErr) : null,
       !wxBusy && wx ? renderPointWx(wx, wxLabel) : null,
       !wxBusy && !wx && !wxErr ? h('div', {}, 'אין עדיין מיקום GPS. גע במפה בנקודה שרוצים לבדוק.') : null,
+      !wxBusy && wxSaved.length && (wxErr || wx?.saved || !navigator.onLine) ? h('div', { class: 'sub', style: 'margin-top:6px' }, h('b', {}, 'תחזיות שמורות בטלפון: '),
+        h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;margin-top:4px' }, ...wxSaved.map((sv) => h('button', { class: 'small', onclick: () => { follow = false; map?.showPlace({ lat: sv.lat, lon: sv.lon, name: 'תחזית שמורה' }); renderFabs(); showSaved(sv, 'נבחרה תחזית שמורה.', 0); } },
+          `${sv.label === 'המיקום שלי' ? 'מיקום' : 'נקודה'} ${sv.lat.toFixed(3)}, ${sv.lon.toFixed(3)} · ${fmtAge(Date.now() - sv.forecast.fetchedAt)}`)))) : null,
       h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap' },
         fix && !suspect ? h('button', { class: 'small', disabled: wxBusy, onclick: () => void loadWx(fix!.lat, fix!.lon, 'המיקום שלי') }, 'במיקום שלי') : null,
         wx ? h('button', { class: 'small', disabled: wxBusy, onclick: () => void loadWx(wx!.lat, wx!.lon, wxLabel) }, 'רענן') : null,
