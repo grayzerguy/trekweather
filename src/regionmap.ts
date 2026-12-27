@@ -19,13 +19,34 @@ interface Extra { id: string; bounds: [number, number, number, number]; base: PM
 let extras: Extra[] = [];
 export const extraRegionIds = () => extras.map((e) => e.id);
 
+/** שכבת שבילים עדכנית מהרשת, כשהעותק שבטלפון נבנה לפני הגרסה שבאתר. בלי רשת, או אם הבדיקה לא עונה תוך 2.5 שניות: null. */
+let trailsFresh: PMTiles | null = null;
+async function newerRemoteTrails(localBuiltAt: string): Promise<PMTiles | null> {
+  if (!import.meta.env.PROD || navigator.onLine === false) return null;
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 2500);
+    const res = await fetch(regionBaseUrl() + 'maps.json', { cache: 'no-store', signal: ctl.signal });
+    clearTimeout(timer);
+    const m = res.ok ? await res.json() : null;
+    if (typeof m?.builtAt !== 'string' || m.builtAt === localBuiltAt) return null;
+    return new PMTiles(new FetchSource(regionBaseUrl() + 'trails.pmtiles?v=' + encodeURIComponent(m.builtAt)));
+  } catch {
+    return null;
+  }
+}
+/** האם שכבת השבילים מוצגת מהרשת כי העותק שבטלפון ישן יותר */
+export const trailsNewerOnline = () => !!trailsFresh;
+
 /** טוען מחדש את מצב המפה האזורית. נקרא בפתיחת מפה ואחרי הורדה או מחיקה. */
 export async function openRegion(): Promise<RegionState | null> {
   state = (await getRegion(REGION).catch(() => undefined)) ?? null;
+  trailsFresh = null;
   base = fileComplete(state?.files.base) ? new PMTiles(new ChunkSource(chunkStore, REGION, 'base', state!.files.base!.bytes)) : null;
   if (fileComplete(state?.files.trails)) {
     trails = new PMTiles(new ChunkSource(chunkStore, REGION, 'trails', state!.files.trails!.bytes));
     trailsRemote = false;
+    trailsFresh = await newerRemoteTrails(state!.builtAt);
   } else if (import.meta.env.PROD) {
     // בלי הורדה: רק האריחים שמוצגים נקראים מהשרת, בבקשות טווח
     trails = new PMTiles(new FetchSource(regionBaseUrl() + 'trails.pmtiles'));
@@ -79,6 +100,13 @@ export async function regionTrailTile(z: number, x: number, y: number, signal?: 
   if (!trails || !tileInBounds(regionBounds(), z, x, y)) return (extras.length ? await extraTile('trails', z, x, y, signal) : null) ?? EMPTY;
   const fallback = async () => (extras.length ? await extraTile('trails', z, x, y, signal) : null) ?? EMPTY;
   if (trailsRemote && navigator.onLine === false) return fallback();
+  // העותק שבטלפון ישן מהגרסה שבאתר: כשיש רשת, האריחים שמוצגים נקראים מהגרסה החדשה. תקלה מחזירה לעותק שבטלפון.
+  if (trailsFresh && navigator.onLine !== false) {
+    try {
+      const t = await trailsFresh.getZxy(z, x, y, signal);
+      if (t) return t.data;
+    } catch { /* ממשיך לעותק המקומי */ }
+  }
   try {
     return (await trails.getZxy(z, x, y, signal))?.data ?? (await fallback());
   } catch (e) {
