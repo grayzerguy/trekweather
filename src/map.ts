@@ -206,25 +206,33 @@ async function buildStyle(): Promise<{ style: any; fromCache: boolean }> {
     attribution: '<a href="https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api" target="_blank" rel="noopener">NASA GIBS</a>' };
   style.sources.slope = { type: 'raster', tiles: ['twslope://{z}/{x}/{y}'], tileSize: 512, minzoom: Math.max(DEM_MINZOOM, 10), maxzoom: Math.min(DEM_MAXZOOM, 13) };
   style.sources.contours = {
-    type: 'vector', minzoom: 12, maxzoom: 13,
-    tiles: [dem!.contourProtocolUrl({ thresholds: { 12: [50, 250], 13: [20, 100] }, elevationKey: 'ele', levelKey: 'level', contourLayer: 'contours' })],
+    type: 'vector', minzoom: 11, maxzoom: 14,
+    // קווי גובה צפופים כמו במפת סימון שבילים: כל 10 מ' בזום קרוב, עם קו מודגש כל 50 מ'
+    tiles: [dem!.contourProtocolUrl({ thresholds: { 11: [100, 500], 12: [50, 250], 13: [20, 100], 14: [10, 50] }, overzoom: 1, elevationKey: 'ele', levelKey: 'level', contourLayer: 'contours' })],
   };
   const terrain = [
     { id: 'tw-hillshade', type: 'hillshade', source: 'dem', minzoom: DEM_MINZOOM,
-      paint: { 'hillshade-exaggeration': 0.4, 'hillshade-shadow-color': '#3d3324', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#5a4a32' } },
+      paint: { 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 8, 0.4, 12, 0.46, 15, 0.5], 'hillshade-shadow-color': '#6b6455', 'hillshade-highlight-color': '#fffef5', 'hillshade-accent-color': '#7a705c' } },
     { id: 'tw-snow', type: 'raster', source: 'snow', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.6, 'raster-resampling': 'nearest' } },
     { id: 'tw-slope', type: 'raster', source: 'slope', minzoom: 10, layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.5, 'raster-fade-duration': 0 } },
-    { id: 'tw-contour', type: 'line', source: 'contours', 'source-layer': 'contours', minzoom: 12,
-      paint: { 'line-color': '#8a5a2b', 'line-opacity': 0.55, 'line-width': ['match', ['get', 'level'], 1, 1.2, 0.5] } },
+    { id: 'tw-contour', type: 'line', source: 'contours', 'source-layer': 'contours', minzoom: 11,
+      paint: { 'line-color': '#9a6b3a', 'line-opacity': ['match', ['get', 'level'], 1, 0.9, 0.7], 'line-width': ['match', ['get', 'level'], 1, 1.5, 0.75] } },
     { id: 'tw-contour-label', type: 'symbol', source: 'contours', 'source-layer': 'contours', minzoom: 13, filter: ['>', ['get', 'level'], 0],
-      layout: { 'symbol-placement': 'line', 'text-size': 11, 'text-field': ['concat', ['number-format', ['get', 'ele'], {}], ' m'], 'text-font': ['Noto Sans Regular'] },
-      paint: { 'text-color': '#6b4423', 'text-halo-color': 'rgba(255,255,255,0.85)', 'text-halo-width': 1.2 } },
+      layout: { 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-size': 12.5, 'text-field': ['number-format', ['get', 'ele'], {}], 'text-font': ['Noto Sans Bold'] },
+      paint: { 'text-color': '#7a4f24', 'text-halo-color': 'rgba(255,251,230,0.95)', 'text-halo-width': 1.6 } },
   ];
   const layers: any[] = style.layers ?? [];
   // התבליט וקווי הגובה מעל כל מילויי השטח (חול, יער, שמורות) ומתחת לדרכים.
   // מילוי החול בסגנון המקורי אטום, ובמדבר הוא כיסה את התבליט כולו; כאן הוא שקוף למחצה.
   const sand = layers.find((l) => l.id === 'landcover_sand');
-  if (sand) sand.paint = { ...sand.paint, 'fill-color': 'rgba(247, 239, 195, 0.45)' };
+  if (sand) sand.paint = { ...sand.paint, 'fill-color': 'rgba(250, 240, 190, 0.5)' };
+  // רקע צהבהב בהיר כמו במפה טופוגרפית, כדי שהצל וקווי הגובה ייראו עליו בבירור
+  const bg = layers.find((l) => l.id === 'background');
+  if (bg) bg.paint = { ...bg.paint, 'background-color': '#f7f1d4' };
+  for (const id of ['landcover_wood', 'landcover_grass', 'park']) {
+    const l = layers.find((x) => x.id === id);
+    if (l) l.paint = { ...l.paint, 'fill-opacity': id === 'park' ? 0.35 : 0.28 };
+  }
   const firstRoad = layers.findIndex((l) => l['source-layer'] === 'transportation' || l['source-layer'] === 'aeroway');
   const firstLine = firstRoad >= 0 ? firstRoad : layers.findIndex((l) => l.type === 'line');
   layers.splice(firstLine < 0 ? layers.length : firstLine, 0, ...terrain);
@@ -279,7 +287,7 @@ async function buildStyle(): Promise<{ style: any; fromCache: boolean }> {
   const areaColor = ['case', isMil, '#d9480f', '#2e7d32'];
   const hike = [
     // שמורות טבע ושטחים צבאיים כפי שהם ממופים ב-OpenStreetMap. אינם שכבה רשמית של שטחי אש.
-    { id: 'hike-area', type: 'fill', source: 'hike', 'source-layer': 'area', paint: { 'fill-color': areaColor, 'fill-opacity': ['case', isMil, 0.13, 0.09] } },
+    { id: 'hike-area', type: 'fill', source: 'hike', 'source-layer': 'area', paint: { 'fill-color': areaColor, 'fill-opacity': ['case', isMil, 0.07, 0.07] } },
     { id: 'hike-area-line', type: 'line', source: 'hike', 'source-layer': 'area', minzoom: 10,
       paint: { 'line-color': areaColor, 'line-opacity': 0.75, 'line-width': 1.4, 'line-dasharray': [4, 2] } },
     // דרכי עפר ושבילים לא מסומנים בזום 11 עד 13 (מזום 14 הם מגיעים ממפת הבסיס)
