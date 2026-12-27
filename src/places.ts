@@ -10,12 +10,13 @@ export class PlacesError extends Error {}
 
 export const KIND_NAMES: Record<string, string> = {
   city: 'עיר', town: 'עיר', village: 'יישוב', locality: 'מקום', peak: 'הר / פסגה', spring: 'מעיין', water: 'מקווה מים', stream: 'נחל',
-  reserve: 'שמורה / גן לאומי', viewpoint: 'תצפית', camp: 'חניון', site: 'אתר', cave: 'מערה', junction: 'צומת',
+  reserve: 'שמורה / גן לאומי', viewpoint: 'תצפית', camp: 'חניון', site: 'אתר', cave: 'מערה', junction: 'צומת', mine: 'נקודה שלי',
 };
 const KIND_RANK: Record<string, number> = { city: 0, town: 1, reserve: 2, village: 3, peak: 3, stream: 4, spring: 4, site: 5, viewpoint: 5, camp: 5, water: 6, cave: 6, junction: 6, locality: 7 };
 
 /** סוגי המקומות שמצוירים על המפה מתוך הרשימה: אלה שאינם כבר בשכבת נקודות העניין של אריחי המפה */
 export const MAP_PLACE_KINDS = ['site', 'water', 'locality'];
+// נקודות אישיות ('mine') מצוירות בשכבה משלהן, ולכן אינן ברשימה הזו
 
 /** נקודות למפה, כ-GeoJSON */
 export function placesGeoJson(idx: PlaceIndex, kinds = MAP_PLACE_KINDS): { type: 'FeatureCollection'; features: any[] } {

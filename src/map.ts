@@ -152,6 +152,12 @@ export interface RouteMap {
   onClick(cb: (lat: number, lon: number) => void): void;
   /** מסמן מקום שנבחר בחיפוש ומתמקד בו; null מסיר את הסימון */
   showPlace(p: { lat: number; lon: number; name: string } | null): void;
+  /** נגיעה בנקודת עניין. אם הפונקציה מחזירה true, הנגיעה לא עוברת ל-onClick. */
+  onPoi(cb: (p: { name: string; kind: string; lat: number; lon: number; mineId?: string }) => boolean): void;
+  /** לחיצה ארוכה על המפה */
+  onLongPress(cb: (lat: number, lon: number) => void): void;
+  /** נקודות אישיות של המשתמש */
+  setMyPoints(points: { id: string; name: string; lat: number; lon: number }[]): void;
   /** נקרא כשהמשתמש מזיז את המפה בעצמו */
   onUserMove(cb: () => void): void;
   /** נקרא כשסיבוב המפה משתנה, עם הכיוון שבראש המסך במעלות */
@@ -503,6 +509,41 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
   const applyTrack = () => src('rec')?.setData(track.length > 1 ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: track } } as any : empty);
 
   let alive = true;
+  let clickCb: ((lat: number, lon: number) => void) | null = null;
+  let poiCb: ((p: { name: string; kind: string; lat: number; lon: number; mineId?: string }) => boolean) | null = null;
+  let longCb: ((lat: number, lon: number) => void) | null = null;
+  let myPoints: { id: string; name: string; lat: number; lon: number }[] = [];
+  const applyMyPoints = () => (map.getSource('tw-mypoints') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection',
+    features: myPoints.map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { name: p.name, id: p.id, kind: 'mine' } })) } as any);
+  const POI_LAYERS = ['tw-mypoints', 'tw-mypoints-label', 'hike-poi', 'hike-poi-label', 'hike-place', 'hike-place-label'];
+  map.on('click', (e) => {
+    if (poiCb) {
+      const r = 14;
+      const hit = map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: POI_LAYERS.filter((id) => map.getLayer(id)) })
+        .find((f) => f.geometry.type === 'Point');
+      if (hit) {
+        const [lon, lat] = (hit.geometry as any).coordinates as [number, number];
+        const pr = hit.properties ?? {};
+        if (poiCb({ name: typeof pr.name === 'string' ? pr.name : '', kind: typeof pr.kind === 'string' ? pr.kind : '', lat, lon, mineId: typeof pr.id === 'string' ? pr.id : undefined })) return;
+      }
+    }
+    clickCb?.(e.lngLat.lat, e.lngLat.lng);
+  });
+  // לחיצה ארוכה: בעכבר ובאנדרואיד דרך contextmenu, ובאייפון (שאינו שולח אותו) דרך טיימר מגע
+  let pressTimer: number | null = null, pressAt: { x: number; y: number } | null = null, pressFired = 0;
+  const cancelPress = () => { if (pressTimer != null) clearTimeout(pressTimer); pressTimer = null; pressAt = null; };
+  const fireLong = (lat: number, lon: number) => { if (Date.now() - pressFired < 1000) return; pressFired = Date.now(); longCb?.(lat, lon); };
+  map.on('contextmenu', (e) => { e.preventDefault(); fireLong(e.lngLat.lat, e.lngLat.lng); });
+  map.on('touchstart', (e) => {
+    cancelPress();
+    if (e.points.length !== 1) return;
+    pressAt = { x: e.point.x, y: e.point.y };
+    const ll = e.lngLat;
+    pressTimer = window.setTimeout(() => { pressTimer = null; fireLong(ll.lat, ll.lng); }, 650);
+  });
+  map.on('touchmove', (e) => { if (pressAt && (e.points.length !== 1 || Math.hypot(e.point.x - pressAt.x, e.point.y - pressAt.y) > 10)) cancelPress(); });
+  map.on('touchend', cancelPress);
+  map.on('touchcancel', cancelPress);
   map.on('load', () => {
     loaded = true;
     applyDark();
@@ -568,6 +609,13 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     map.addLayer({ id: 'hike-place-label', type: 'symbol', source: 'tw-places', minzoom: 12.5,
       layout: { 'text-field': ['get', 'name'], 'text-size': 11.5, 'text-font': ['Noto Sans Regular'], 'text-anchor': 'top', 'text-offset': [0, 0.6], 'text-max-width': 8, 'text-optional': true },
       paint: { 'text-color': placeColor as any, 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.5 } });
+    map.addSource('tw-mypoints', { type: 'geojson', data: empty });
+    map.addLayer({ id: 'tw-mypoints', type: 'circle', source: 'tw-mypoints',
+      paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 4, 14, 7], 'circle-color': '#d81b60', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
+    map.addLayer({ id: 'tw-mypoints-label', type: 'symbol', source: 'tw-mypoints', minzoom: 10,
+      layout: { 'text-field': ['concat', '★ ', ['get', 'name']], 'text-size': 12.5, 'text-font': ['Noto Sans Bold'], 'text-anchor': 'top', 'text-offset': [0, 0.7], 'text-max-width': 8, 'text-optional': true },
+      paint: { 'text-color': '#ad1457', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6 } });
+    applyMyPoints();
     void loadAllPlaces().then((idx) => { if (alive) (map.getSource('tw-places') as maplibregl.GeoJSONSource | undefined)?.setData(placesGeoJson(idx) as any); }).catch(() => { /* בלי רשימת מקומות המפה נשארת כמו שהיא */ });
     map.addLayer({ id: 'draft-casing', type: 'line', source: 'draft', filter: ['==', ['get', 'k'], 'line'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 7, 'line-opacity': 0.8 } });
     map.addLayer({ id: 'draft-line', type: 'line', source: 'draft', filter: ['==', ['get', 'k'], 'line'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#6a3df0', 'line-width': 4 } });
@@ -647,7 +695,17 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
       if (loaded) applyDraft();
     },
     onClick(cb) {
-      map.on('click', (e) => cb(e.lngLat.lat, e.lngLat.lng));
+      clickCb = cb;
+    },
+    onPoi(cb) {
+      poiCb = cb;
+    },
+    onLongPress(cb) {
+      longCb = cb;
+    },
+    setMyPoints(points) {
+      myPoints = points;
+      applyMyPoints();
     },
     militaryAreas() {
       try {

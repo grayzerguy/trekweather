@@ -10,6 +10,8 @@ import { createMap, fetchDemTile, type RouteMap } from './map';
 import { addFix, compassName, OffRouteMonitor, OFF_ROUTE_DEFAULTS, recentSpeedKmh, remaining, smoothAngle, trackStats, trackToGpx, type GpsFix, type Track, JumpDetector } from './nav';
 import { addSaved, buildWx, fetchPointWx, nearestSaved, renderPointWx, SAVED_WX_KEY, type PointWx, type SavedWx } from './pointwx';
 import { ForecastError } from './openmeteo';
+import { listMyPoints, type MyPoint } from './mypoints';
+import { closePoiCard, openPoiCard } from './poiui';
 import { alongRoute, ascDesc, measureStats, walkMinutes } from './measure';
 import { fetchGraph, routingBbox, RouterError, type Graph } from './router';
 import { densify } from './planner';
@@ -770,6 +772,17 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   if (disposed) { map?.destroy(); return () => {}; }
   map?.onClick(onMapClick);
   map?.setDark(!!settings.nav.dark);
+  // נקודות עניין: נגיעה פותחת כרטיס נקודה; לחיצה ארוכה על המפה פותחת כרטיס למקום שנלחץ. לא בזמן מדידה, תחזית לנקודה או סימון ידני.
+  let myPts: MyPoint[] = await listMyPoints();
+  map?.setMyPoints(myPts);
+  const toolBusy = () => !!measure || wxOpen || picking;
+  const poiOpts = { onChanged: (list: MyPoint[]) => { myPts = list; map?.setMyPoints(list); }, onWeather: (lat: number, lon: number) => { if (!wxOpen) openWx(); void loadWx(lat, lon, 'נקודה שנבחרה במפה'); } };
+  map?.onPoi((p) => {
+    if (toolBusy()) return false;
+    openPoiCard({ name: p.name, kind: p.kind, lat: p.lat, lon: p.lon, mine: p.mineId ? myPts.find((x) => x.id === p.mineId) : undefined }, poiOpts);
+    return true;
+  });
+  map?.onLongPress((lat, lon) => { if (!toolBusy()) openPoiCard({ name: '', lat, lon }, poiOpts); });
   map?.whenIdle(() => {
     if (disposed || !map || !trip || !d) return;
     // בדיקה חד-פעמית של המסלול מול השטחים הצבאיים שבאריחים שנטענו (רק מה שבתצוגה)
@@ -799,6 +812,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   return () => {
     disposed = true;
     radarCtl.dispose();
+    closePoiCard();
     clearInterval(timer);
     if (wakeNoteTimer != null) clearTimeout(wakeNoteTimer);
     stopGps();

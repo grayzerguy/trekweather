@@ -90,12 +90,15 @@ export interface Backup {
   version: 1;
   exportedAt: number;
   settings: Settings;
+  /** נקודות אישיות, בלי התמונות שלהן */
+  points?: unknown;
   trips: Trip[];
   tracks?: Track[];
 }
 
 export async function exportBackup(settings: Settings): Promise<Backup> {
-  return { app: 'trekweather', version: 1, exportedAt: Date.now(), settings, trips: await listTrips(), tracks: await listTracks().catch(() => []) };
+  return { app: 'trekweather', version: 1, exportedAt: Date.now(), settings, trips: await listTrips(), tracks: await listTracks().catch(() => []),
+    points: await getKv<unknown>('mypoints').catch(() => []) };
 }
 
 /** מייבא גיבוי. טיולים עם אותו מזהה נדרסים. מחזיר את מספר הטיולים שיובאו. */
@@ -116,6 +119,12 @@ export async function importBackup(text: string): Promise<{ trips: number; setti
   for (const t of Array.isArray(data.tracks) ? data.tracks : []) {
     if (typeof t?.id !== 'string' || !Array.isArray(t.lat) || !Array.isArray(t.lon) || !Array.isArray(t.t) || t.lat.length !== t.lon.length || t.lat.length !== t.t.length) continue;
     await putTrack({ ...t, endedAt: t.endedAt ?? t.t[t.t.length - 1] ?? Date.now() } as Track);
+  }
+  // נקודות אישיות (בלי התמונות, שאינן חלק מקובץ הגיבוי): מתמזגות עם הקיימות לפי מזהה
+  if (Array.isArray(data.points) && data.points.length) {
+    const cur = (await getKv<any[]>('mypoints').catch(() => [])) ?? [];
+    const ids = new Set(data.points.map((p: any) => p?.id));
+    await putKv('mypoints', [...data.points.map((p: any) => ({ ...p, hasPhoto: false })), ...(Array.isArray(cur) ? cur.filter((p) => !ids.has(p?.id)) : [])]);
   }
   return { trips: n, settings: data.settings ? mergeSettings(data.settings) : null };
 }

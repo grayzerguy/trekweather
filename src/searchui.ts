@@ -1,6 +1,7 @@
 /** חיפוש מקומות: כפתור שפותח לוח חיפוש מעל המפה */
 import { h, set } from './dom';
-import { KIND_NAMES, loadPlaces, loadSavedPlaces, mergeIndexes, parseCoords, PLACES_FILE, searchPlaces, type PlaceIndex } from './places';
+import { listMyPoints } from './mypoints';
+import { norm, KIND_NAMES, loadPlaces, loadSavedPlaces, mergeIndexes, parseCoords, PLACES_FILE, searchPlaces, type PlaceIndex } from './places';
 import { extraRegionIds, regionBaseUrl } from './regionmap';
 import { regionDir, regionsBase } from './regions';
 
@@ -48,7 +49,20 @@ export function searchButton(center: () => [number, number] | null, onPick: (t: 
 }
 
 /** רשימת המקומות של ישראל ושל כל אזור נוסף שנשמר בטלפון */
+/** נקודות אישיות כרשימת חיפוש */
+async function myPointsIndex(): Promise<PlaceIndex> {
+  const pts = await listMyPoints().catch(() => []);
+  return { items: pts.map((p) => ({ name: p.name, kind: 'mine', lat: p.lat, lon: p.lon, alt: '' })), keys: pts.map((p) => norm(p.name)) };
+}
+
+/** רשימת המקומות של ישראל, של כל אזור נוסף שנשמר בטלפון, והנקודות האישיות */
 export async function loadAllPlaces(): Promise<PlaceIndex> {
+  const mine = await myPointsIndex();
+  const rest = await loadRegionPlaces().catch((e) => { if (!mine.items.length) throw e; return null; });
+  return mergeIndexes([mine, ...(rest ? [rest] : [])]);
+}
+
+async function loadRegionPlaces(): Promise<PlaceIndex> {
   const base = regionsBase();
   if (!base) return loadPlaces(regionBaseUrl());
   const more = (await Promise.all(extraRegionIds().map((id) => loadSavedPlaces(regionDir(base, id) + PLACES_FILE)))).filter((m): m is PlaceIndex => !!m);

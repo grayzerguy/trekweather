@@ -53,7 +53,7 @@ function credits() {
     h('p', {}, 'מפה: ', h('a', { href: 'https://openfreemap.org', target: '_blank', rel: 'noopener' }, 'OpenFreeMap'), ' © ',
       h('a', { href: 'https://www.openmaptiles.org/', target: '_blank', rel: 'noopener' }, 'OpenMapTiles'), ', נתונים מ-',
       h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, 'OpenStreetMap'), ' (ODbL). תבליט וקווי גובה: ',
-      h('a', { href: 'https://mapterhorn.com/attribution', target: '_blank', rel: 'noopener' }, '© Mapterhorn'), '. סימון שבילים: OpenStreetMap דרך Overpass API. כיסוי שלג: We acknowledge the use of imagery provided by services from NASA\'s Global Imagery Browse Services (GIBS), part of NASA\'s Earth Science Data and Information System (ESDIS).'),
+      h('a', { href: 'https://mapterhorn.com/attribution', target: '_blank', rel: 'noopener' }, '© Mapterhorn'), '. סימון שבילים: OpenStreetMap דרך Overpass API. תמונות ותיאור לנקודות: ויקישיתוף וויקיפדיה (היוצר והרישיון מוצגים ליד כל תמונה). כיסוי שלג: We acknowledge the use of imagery provided by services from NASA\'s Global Imagery Browse Services (GIBS), part of NASA\'s Earth Science Data and Information System (ESDIS).'),
     h('p', {}, 'התחזית היא הערכה ואינה תחליף לשיקול דעת, לאזהרות רשמיות ולבדיקה בשטח. לשימוש אישי, לא מסחרי.'),
     h('p', {}, `TrekWeather ${VERSION}`),
   );
