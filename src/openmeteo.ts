@@ -134,6 +134,8 @@ export interface FetchOptions {
   startMs: number;
   endMs: number;
   peakLevelsMinEle: number;
+  /** משתני קרקע נוספים מעבר ל-SURFACE_VARS, למשל cloud_cover */
+  extraVars?: string[];
   maxLevelPeaks?: number;
   now?: number;
   fetchFn?: FetchFn;
@@ -146,6 +148,7 @@ export interface FetchOptions {
  */
 export async function fetchForecast(points: FetchPoint[], opt: FetchOptions): Promise<Forecast> {
   const fetchFn = opt.fetchFn ?? ((u: string) => fetch(u));
+  const vars = opt.extraVars?.length ? [...SURFACE_VARS, ...opt.extraVars] : SURFACE_VARS;
   const now = opt.now ?? Date.now();
   const horizon = now + MAX_FORECAST_DAYS * 86400000;
   if (opt.startMs > horizon) {
@@ -169,13 +172,13 @@ export async function fetchForecast(points: FetchPoint[], opt: FetchOptions): Pr
 
   const out: ForecastPoint[] = [];
   for (const chunk of chunks) {
-    const body = await getJson(buildForecastUrl(chunk, SURFACE_VARS, opt.models, startMs, endMs), fetchFn);
+    const body = await getJson(buildForecastUrl(chunk, vars, opt.models, startMs, endMs), fetchFn);
     const list: any[] = Array.isArray(body) ? body : [body];
     if (list.length !== chunk.length) throw new ForecastError('התקבל מ-Open-Meteo מספר נקודות שונה ממה שהתבקש.', 'api');
     chunk.forEach((p, i) => {
       const h = list[i]?.hourly;
       if (!h || !Array.isArray(h.time)) throw new ForecastError('בתשובה של Open-Meteo חסרים נתונים שעתיים.', 'api');
-      out.push({ ...p, times: h.time, data: parseHourly(h, SURFACE_VARS, opt.models) });
+      out.push({ ...p, times: h.time, data: parseHourly(h, vars, opt.models) });
     });
     tick();
   }

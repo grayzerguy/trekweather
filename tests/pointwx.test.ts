@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addSaved, buildWx, fetchPointWx, nearestSaved, wxTimes, type SavedWx } from '../src/pointwx';
+import { addSaved, buildWx, fetchPointWx, medianOf, nearestSaved, renderPointWx, wxTimes, type SavedWx } from '../src/pointwx';
 import { DEFAULT_SETTINGS } from '../src/settings';
 
 describe('point weather', () => {
@@ -22,11 +22,23 @@ describe('point weather', () => {
       hourly[`wind_speed_10m_${m}`] = time.map(() => 20);
       hourly[`wind_gusts_10m_${m}`] = time.map(() => 35);
       hourly[`precipitation_${m}`] = time.map(() => 0);
+      hourly[`cloud_cover_${m}`] = time.map(() => (m.startsWith('gfs') ? 80 : 20));
     }
     const fetchFn = async () => new Response(JSON.stringify({ latitude: 32.9, longitude: 35.7, elevation: 300, hourly }), { status: 200 });
     const r = await fetchPointWx(32.9, 35.7, 300, DEFAULT_SETTINGS, now, fetchFn as any, 'המיקום שלי');
     const w = r.wx;
     expect(r.save.label).toBe('המיקום שלי');
+    expect(w.clouds.gfs_seamless[0]).toBe(80);
+    expect(w.clouds.icon_seamless[0]).toBe(20);
+    expect(medianOf(Object.values(w.clouds).map((c) => c[0]))).toBe(20);
+    expect(medianOf([null, undefined])).toBeNull();
+    // התצוגה: מצב חציון עם שורת עננות, ומצב השוואה עם שורה לכל מודל
+    const el = renderPointWx(w, 'בדיקה', now);
+    expect(el.textContent).toContain('עננות %');
+    (Array.from(el.querySelectorAll('button')).find((b) => b.textContent === 'השוואת מודלים') as HTMLButtonElement).click();
+    const ths = Array.from(el.querySelectorAll('.wx-strip th')).map((t) => t.textContent);
+    expect(ths.filter((t) => t!.includes('GFS'))).toHaveLength(5);
+    expect(ths.some((t) => t!.includes('עננות') && t!.includes('ECMWF'))).toBe(true);
     // אותה תחזית, נקראת מהשמורה 6 שעות אחר כך: 'עכשיו' מתקדם, והגיל נשאר לפי שעת המשיכה
     const later = buildWx(r.save, DEFAULT_SETTINGS.thresholds, now + 6 * 3600000, { reason: 'אין רשת.', offM: 0 });
     expect(later.rows[0].arriveUtc).toBe(now + 6 * 3600000);

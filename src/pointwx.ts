@@ -1,7 +1,7 @@
 /** תחזית לנקודה אחת (המיקום שלי או נקודה שנבחרה במפה): עכשיו והשעות הקרובות. */
 import tzlookup from 'tz-lookup';
 import * as SunCalc from 'suncalc';
-import { assessPoint, bucketHourly, type PointAssessment } from './assess';
+import { assessPoint, bucketHourly, interpHourly, type PointAssessment } from './assess';
 import { h, fmt, num } from './dom';
 import { windDirName } from './meteo';
 import { fetchForecast, ForecastError, type FetchOptions } from './openmeteo';
@@ -15,6 +15,8 @@ import type { Forecast } from './types';
 export interface PointWx { lat: number; lon: number; ele: number | null; tz: string; forecast: Forecast; rows: PointAssessment[];
   /** קוד מזג אוויר (WMO) לכל שורה: החמור מבין המודלים. null כשאין נתון. */
   codes: (number | null)[];
+  /** עננות באחוזים לכל שורה, לפי מודל. מודל בלי נתון (או תחזית שנשמרה לפני שהעננות נוספה) = null. */
+  clouds: Record<string, (number | null)[]>;
   /** מוצגת מהזיכרון של הטלפון ולא מהרשת: למה, ובאיזה מרחק מהנקודה שנבחרה */
   saved?: { reason: string; offM: number } }
 
@@ -53,7 +55,9 @@ export function buildWx(sv: SavedWx, th: Thresholds, now = Date.now(), saved?: P
     for (const m of Object.keys(p.data)) { const v = bucketHourly(p.times, p.data[m].weather_code, t / 1000); if (v != null && (c == null || v > c)) c = v; }
     return c;
   });
-  return { lat: sv.lat, lon: sv.lon, ele: sv.ele, tz: sv.tz, forecast: sv.forecast, rows, codes, saved };
+  const clouds: Record<string, (number | null)[]> = {};
+  for (const m of Object.keys(p.data)) clouds[m] = times.map((t) => interpHourly(p.times, p.data[m].cloud_cover, t / 1000));
+  return { lat: sv.lat, lon: sv.lon, ele: sv.ele, tz: sv.tz, forecast: sv.forecast, rows, codes, clouds, saved };
 }
 
 /** שעות התצוגה: עכשיו, ואז כל 3 שעות עגולות עד 48 שעות קדימה */
@@ -67,7 +71,7 @@ export function wxTimes(nowMs: number, stepH = 3, hours = 48): number[] {
 export async function fetchPointWx(lat: number, lon: number, ele: number | null, settings: Settings, now = Date.now(), fetchFn?: FetchFn, label = ''): Promise<{ wx: PointWx; save: SavedWx }> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) throw new ForecastError('אין חיבור לרשת, ולכן אי אפשר למשוך תחזית לנקודה הזו.', 'network');
   const forecast = await fetchForecast([{ distM: 0, lat, lon, ele: ele ?? NaN, isPeak: false }], {
-    models: settings.models, startMs: now - 3600000, endMs: now + WX_FETCH_HOURS * 3600000, peakLevelsMinEle: settings.peakLevelsMinEle, now, fetchFn,
+    models: settings.models, startMs: now - 3600000, endMs: now + WX_FETCH_HOURS * 3600000, peakLevelsMinEle: settings.peakLevelsMinEle, now, fetchFn, extraVars: ['cloud_cover'],
   });
   if (!forecast.points[0]) throw new ForecastError('לא התקבלה תחזית לנקודה הזו.', 'network');
   const save: SavedWx = { lat, lon, ele, tz: tzlookup(lat, lon), forecast, label };
@@ -106,7 +110,22 @@ function isNight(ms: number, lat: number, lon: number): boolean {
   return ms < up || ms > down;
 }
 
+/** חציון של ערכים קיימים; null כשאין אף ערך */
+export function medianOf(vals: (number | null | undefined)[]): number | null {
+  const a = vals.filter((x): x is number => x != null && Number.isFinite(x)).sort((x, y) => x - y);
+  if (!a.length) return null;
+  return a.length % 2 ? a[a.length >> 1] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2;
+}
+
 export function renderPointWx(w: PointWx, label: string, now = Date.now()): HTMLElement {
+  const box = h('div', {});
+  let compare = false;
+  const draw = () => { box.replaceChildren(body(w, label, now, compare, (c) => { compare = c; draw(); })); };
+  draw();
+  return box;
+}
+
+function body(w: PointWx, label: string, now: number, compare: boolean, setCompare: (c: boolean) => void): HTMLElement {
   const cur = w.rows[0];
   const head = h('div', { class: 'sub' }, `${label} · ${w.lat.toFixed(4)}, ${w.lon.toFixed(4)}${w.ele != null ? ` · גובה ${Math.round(w.ele)} מ׳` : ''}`);
   const age = now - w.forecast.fetchedAt;
@@ -125,6 +144,15 @@ export function renderPointWx(w: PointWx, label: string, now = Date.now()): HTML
   });
   const td = (text: string, bg = 'transparent', cls = '') => h('td', { class: cls, style: bg === 'transparent' ? '' : `background:${bg};color:#111` }, text);
   const line = (label: string, fn: (r: PointAssessment, i: number) => HTMLElement) => h('tr', {}, h('th', {}, label), ...cells(fn));
+  const models = w.forecast.models;
+  const short = (m: string) => (/ecmwf/.test(m) ? 'ECMWF' : /gfs/.test(m) ? 'GFS' : /icon/.test(m) ? 'ICON' : modelLabel(m));
+  const cloudMed = (i: number) => medianOf(models.map((m) => w.clouds[m]?.[i]));
+  const hasCloud = w.rows.some((_r, i) => cloudMed(i) != null);
+  /** שורה לכל מודל, עם קו מפריד מעל הקבוצה */
+  const perModel = (label: string, fn: (r: PointAssessment, m: string, i: number) => HTMLElement) => models.map((m, k) => {
+    const tr = h('tr', { class: k === 0 ? 'grp' : '' }, h('th', {}, k === 0 ? h('b', {}, label + ' ') : null, h('span', { class: 'mdl' }, short(m))), ...cells((r, i) => fn(r, m, i)));
+    return tr;
+  });
   const firstOfDay = (i: number) => i === 0 || localParts(w.rows[i].arriveUtc, w.tz).h === 0;
   const hazards: string[] = [];
   let lastKey = '';
@@ -139,19 +167,32 @@ export function renderPointWx(w: PointWx, label: string, now = Date.now()): HTML
       h('span', { class: 'big' }, num(`${v(cur.temp.median)}°`)),
       h('span', {}, 'מרגיש ', num(`${v(cur.windChill.median ?? cur.temp.median)}°`), ' · רוח ', num(v(cur.wind.median)), '/', num(v(cur.gust.median)), ' קמ"ש',
         cur.windDir != null ? ` מ${windDirName(cur.windDir)}` : '', ' · UV ', num(v(cur.uv.median)))),
+    h('div', { class: 'row', style: 'gap:6px;margin-bottom:6px' },
+      h('button', { class: 'small' + (!compare ? ' primary' : ''), 'aria-pressed': String(!compare), onclick: () => setCompare(false) }, 'חציון המודלים'),
+      h('button', { class: 'small' + (compare ? ' primary' : ''), 'aria-pressed': String(compare), onclick: () => setCompare(true) }, 'השוואת מודלים')),
     h('div', { class: 'wx-strip', tabindex: '0', 'aria-label': 'תחזית שעתית ל-48 שעות, נגללת לצדדים' }, h('table', {},
       h('tr', { class: 'day' }, h('th', {}, ''), ...cells((r, i) => td(firstOfDay(i) ? dayName(r.arriveUtc, w.tz) : '', 'transparent', 'dayname'))),
       line('שעה', (r, i) => td(i === 0 ? 'עכשיו' : String(localParts(r.arriveUtc, w.tz).h), 'transparent', i === 0 ? 'nowcol' : '')),
       line('', (r, i) => td(r.missing ? '·' : wxIcon(w.codes[i], isNight(r.arriveUtc, w.lat, w.lon)), 'transparent', 'ico')),
-      line('°C', (r) => td(r.missing ? '—' : v(r.temp.median), tempColor(r.missing ? null : r.temp.median))),
-      line('גשם מ"מ', (r) => td(r.missing ? '—' : (r.precip.median ?? 0) > 0 ? v(r.precip.median, 1) : '', shade(r.precip.median, 5, '40,120,255'))),
-      line('רוח', (r) => td(r.missing ? '—' : v(r.wind.median), shade(r.wind.median, 60, '150,90,220'))),
-      line('משבים', (r) => td(r.missing ? '—' : v(r.gust.median), shade(r.gust.median, 80, '150,90,220'))),
+      ...(compare ? [
+        ...perModel('טמפ׳', (r, m) => td(v(r.temp.byModel[m] ?? null), tempColor(r.temp.byModel[m] ?? null))),
+        ...perModel('גשם', (r, m) => { const x = r.precip.byModel[m] ?? null; return td(x == null ? '—' : x > 0 ? v(x, 1) : '', shade(x, 5, '40,120,255')); }),
+        ...perModel('רוח', (r, m) => td(v(r.wind.byModel[m] ?? null), shade(r.wind.byModel[m] ?? null, 60, '150,90,220'))),
+        ...perModel('משבים', (r, m) => td(v(r.gust.byModel[m] ?? null), shade(r.gust.byModel[m] ?? null, 80, '150,90,220'))),
+        ...(hasCloud ? perModel('עננות', (_r, m, i) => { const x = w.clouds[m]?.[i] ?? null; return td(x == null ? '—' : v(x), shade(x, 100, '120,125,135')); }) : []),
+      ] : [
+        line('°C', (r) => td(r.missing ? '—' : v(r.temp.median), tempColor(r.missing ? null : r.temp.median))),
+        line('גשם מ"מ', (r) => td(r.missing ? '—' : (r.precip.median ?? 0) > 0 ? v(r.precip.median, 1) : '', shade(r.precip.median, 5, '40,120,255'))),
+        ...(hasCloud ? [line('עננות %', (_r, i) => { const x = cloudMed(i); return td(x == null ? '—' : v(x), shade(x, 100, '120,125,135')); })] : []),
+        line('רוח', (r) => td(r.missing ? '—' : v(r.wind.median), shade(r.wind.median, 60, '150,90,220'))),
+        line('משבים', (r) => td(r.missing ? '—' : v(r.gust.median), shade(r.gust.median, 80, '150,90,220'))),
+      ]),
       line('כיוון', (r) => { const c = td(r.windDir == null ? '' : '↑'); if (r.windDir != null) { const sp = h('span', { style: `display:inline-block;transform:rotate(${Math.round(r.windDir + 180)}deg)`, 'aria-label': `מ${windDirName(r.windDir)}` }, '↑'); c.textContent = ''; c.append(sp); } return c; }),
       h('tr', { class: 'risk' }, h('th', {}, 'סיכון'), ...cells((r) => h('td', { class: `lvbar lv${r.missing ? 'x' : r.level}`, title: r.hazards.map((x) => x.text).join(', ') }))))),
     hazards.length ? h('div', { class: `nav-wx lv${Math.max(...w.rows.map((r) => r.level))}`, style: 'margin:6px 0 0' }, ...hazards.map((t) => h('div', {}, t)))
       : h('div', { class: 'sub' }, 'אין חריגה מספי הסיכון ב-48 השעות הקרובות, לפי התחזית בלבד.'),
-    w.rows.some((r) => r.lowConf) ? h('div', { class: 'note' }, 'ודאות נמוכה בחלק מהשעות: יש פער גדול בין המודלים.') : null,
+    w.rows.some((r) => r.lowConf) ? h('div', { class: 'note' }, 'ודאות נמוכה בחלק מהשעות: יש פער גדול בין המודלים.', compare ? '' : ' לחץ "השוואת מודלים" כדי לראות היכן.') : null,
+    !hasCloud ? h('div', { class: 'sub muted' }, 'אין נתוני עננות בתחזית הזו (נשמרה לפני שנוספו). רענן כשיש רשת.') : null,
     h('div', { class: 'sub muted' }, 'החץ מראה לאן הרוח נושבת. ', `Open-Meteo, חציון של ${w.forecast.models.map(modelLabel).join(', ')}. נמשך ${fmtAge(age)}. שעון ${w.tz}. `,
       'התחזית היא לנקודה עצמה, בלי בדיקת גשם במעלה האגן ובלי אזהרות רשמיות. ', w.saved ? null : 'נשמרה בטלפון לשימוש בלי רשת. ',
       h('a', { href: windyUrl(w.lat, w.lon), target: '_blank', rel: 'noopener' }, 'Windy.com')));

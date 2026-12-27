@@ -127,6 +127,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   }
   function closeWx() { wxOpen = false; wxGen++; wxBusy = false; wx = null; map?.showPlace(null); render(); }
   let wxSaved: SavedWx[] = [];
+  let wxKey: unknown[] | null = null;
   void getKv<SavedWx[]>(SAVED_WX_KEY).then((l) => { if (Array.isArray(l)) { wxSaved = l; if (wxOpen) renderWx(); } }).catch(() => {});
   function showSaved(sv: SavedWx, reason: string, offM: number) {
     wxGen++; wxBusy = false; wxErr = ''; wxLabel = sv.label || 'נקודה שמורה';
@@ -157,8 +158,12 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   }
   function renderWx() {
     wxBtn.classList.toggle('on', wxOpen);
-    if (!wxOpen) { wxBox.classList.add('hidden'); return; }
+    if (!wxOpen) { wxBox.classList.add('hidden'); wxKey = null; return; }
     wxBox.classList.remove('hidden');
+    // לא מציירים מחדש כשדבר לא השתנה: ציור מחדש בכל עדכון GPS היה מאפס את הגלילה לצדדים ואת מצב ההשוואה
+    const key = [wx, wxBusy, wxErr, wxLabel, !!(fix && !suspect), wxSaved, navigator.onLine];
+    if (wxKey && key.every((x, i) => x === wxKey![i])) return;
+    wxKey = key;
     set(wxBox,
       h('div', {}, h('b', {}, 'מזג אוויר בנקודה'), ' ', h('span', { class: 'muted small' }, 'גע במפה כדי לבחור נקודה אחרת.')),
       wxBusy ? h('div', { class: 'muted' }, `מושך תחזית (${wxLabel})…`) : null,

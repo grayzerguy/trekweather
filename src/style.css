@@ -233,3 +233,6 @@ details.folder > summary { font-weight: 800; font-size: 1.1rem; padding: 10px 4p
 .wx-strip td.lvbar.lv2 { background: var(--l2); }
 .wx-strip td.lvbar.lv3 { background: var(--l3); }
 .wx-strip td.lvbar.lvx { background: var(--line); }
+
+.wx-strip tr.grp th, .wx-strip tr.grp td { border-top: 2px solid var(--line); }
+.wx-strip th .mdl { font-weight: 400; color: var(--muted); }
