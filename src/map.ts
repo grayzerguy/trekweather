@@ -286,7 +286,12 @@ async function buildStyle(): Promise<{ style: any; fromCache: boolean }> {
     { id: 'hike-way-path', type: 'line', source: 'hike', 'source-layer': 'way', maxzoom: 14, filter: ['==', ['get', 'kind'], 'path'],
       layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#111111', 'line-dasharray': [0.01, 2], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.9, 13, 1.4] } },
     // דרך קשה או לרכב שטח בלבד (tracktype grade4/5, 4wd_only, או משטח גרוע): קו אדום מקווקו במרכז הדרך. קיים רק במפה שנבנתה אחרי 28.12.2026.
-    { id: 'hike-way-4x4', type: 'line', source: 'hike', 'source-layer': 'way', minzoom: 12, filter: ['==', ['get', 'rough'], 1],
+    // דרך עפר טובה לרכב רגיל: שני קווים רציפים ורחבים יותר (דרך לא מדורגת נשארת מקווקוות)
+    { id: 'hike-way-good', type: 'line', source: 'hike', 'source-layer': 'way', minzoom: 12, filter: ['==', ['get', 'good'], 1], layout: { 'line-cap': 'butt', 'line-join': 'round' },
+      paint: { 'line-color': '#4e342e', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.6, 13, 2.4, 14, 5.4, 18, 12] } },
+    { id: 'hike-way-good-fill', type: 'line', source: 'hike', 'source-layer': 'way', minzoom: 12, filter: ['==', ['get', 'good'], 1], layout: { 'line-cap': 'butt', 'line-join': 'round' },
+      paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.5, 13, 0.9, 14, 2.8, 18, 7.5] } },
+    { id: 'hike-way-good', 'hike-way-good-fill', 'hike-way-4x4', type: 'line', source: 'hike', 'source-layer': 'way', minzoom: 12, filter: ['==', ['get', 'rough'], 1],
       layout: { 'line-join': 'round' }, paint: { 'line-color': '#c1121f', 'line-dasharray': [2, 2], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.8, 14, 1.4, 18, 3] } },
     // מצוקים (natural=cliff): קו חום עם שיניים לצד הנמוך. קיים רק במפה שנבנתה אחרי 28.12.2026.
     { id: 'hike-cliff', type: 'line', source: 'hike', 'source-layer': 'cliff', minzoom: 12, layout: { 'line-join': 'round' },

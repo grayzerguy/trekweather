@@ -89,12 +89,21 @@ public class TrekTrails implements Profile {
       // דרך קשה או לרכב שטח בלבד: נשמרת גם בזום 14, כדי לסמן אותה מעל מפת הבסיס
       boolean rough = track && (f.hasTag("tracktype", "grade4", "grade5") || f.hasTag("4wd_only", "yes", "recommended")
         || f.hasTag("smoothness", "very_bad", "horrible", "very_horrible", "impassable"));
+      // דרך עפר טובה, עבירה לרכב רגיל: לפי דירוג הדרך, החלקות או סוג המשטח. בלי אף אחד מהתגים האלה הדרך נשארת "לא מדורגת".
+      boolean good = track && !rough && (f.hasTag("tracktype", "grade1", "grade2") || f.hasTag("smoothness", "excellent", "good", "intermediate")
+        || f.hasTag("surface", "paved", "asphalt", "concrete", "compacted", "fine_gravel", "gravel"));
       features.line("way")
         .setAttr("kind", track ? "track" : "path")
         .setAttr("rough", rough ? 1 : null)
-        .setZoomRange(track ? 11 : 12, rough ? 14 : 13)
+        .setAttr("good", good ? 1 : null)
+        .setZoomRange(track ? 11 : 12, rough || good ? 14 : 13)
         .setMinPixelSize(0)
         .setBufferPixels(4);
+    }
+    // כביש קטן לא סלול (לא highway=track): דרך עפר לרכב רגיל
+    if (f.canBeLine() && f.hasTag("highway", "unclassified", "residential", "service", "tertiary", "road") && !f.hasTag("access", "private", "no")
+      && f.hasTag("surface", "unpaved", "compacted", "fine_gravel", "gravel", "dirt", "ground", "earth", "sand", "pebblestone")) {
+      features.line("way").setAttr("kind", "track").setAttr("good", 1).setZoomRange(11, 14).setMinPixelSize(0).setBufferPixels(4);
     }
     // מצוקים: הצד הנמוך מימין לכיוון הקו, לפי המוסכמה של OpenStreetMap
     if (f.canBeLine() && f.hasTag("natural", "cliff")) {
