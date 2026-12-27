@@ -20,7 +20,7 @@ import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
 import { fmtBytes } from './tiles';
 import { fmtAge, fmtDay, fmtDayTime, fmtDuration, fmtTime, fromInputs, inputValues } from './tz';
 import { windDirName } from './meteo';
-import { drawProfile, effortLegend, slopeLegend, snowLegend } from './profile';
+import { drawProfile, effortLegend, slopeLegend, snowLegend, waysLegend } from './profile';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import type { RouteMap } from './map';
 import { trackStats, type Track } from './nav';
@@ -659,6 +659,7 @@ async function viewTrip(id: string) {
     };
     set(togglesBox, box('תבליט', 'hillshade'), box('קווי גובה', 'contours'), box('שבילים מסומנים', 'trails'), box('שיפועים תלולים', 'slope'), box('כיסוי שלג (לוויין)', 'snow'),
       settings.layers.slope ? slopeLegend() : null,
+      settings.layers.trails ? h('details', { class: 'muted small' }, h('summary', {}, 'מקרא שבילים ודרכים'), waysLegend()) : null,
       settings.layers.snow ? snowLegend() : null,
       settings.layers.trails && inRegion ? h('span', { class: 'muted small' },
         regionReady ? 'שבילים מסומנים ונקודות עניין ממפת ישראל שבטלפון (OpenStreetMap). לא מאומת.' : 'שבילים מסומנים ונקודות עניין מ-OpenStreetMap, נטענים מהרשת. להורדה לטלפון: "מפות שמורות". לא מאומת.') : null,

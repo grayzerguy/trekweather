@@ -81,9 +81,13 @@ public class TrekTrails implements Profile {
     // דרכי עפר ושבילים לא מסומנים. במפת הבסיס הם מופיעים רק מזום 14; כאן הם נוספים לזום 11 עד 13.
     if (f.canBeLine() && f.hasTag("highway", "track", "path", "bridleway") && !f.hasTag("access", "private", "no")) {
       boolean track = f.hasTag("highway", "track");
+      // דרך קשה או לרכב שטח בלבד: נשמרת גם בזום 14, כדי לסמן אותה מעל מפת הבסיס
+      boolean rough = track && (f.hasTag("tracktype", "grade4", "grade5") || f.hasTag("4wd_only", "yes", "recommended")
+        || f.hasTag("smoothness", "very_bad", "horrible", "very_horrible", "impassable"));
       features.line("way")
         .setAttr("kind", track ? "track" : "path")
-        .setZoomRange(track ? 11 : 12, 13)
+        .setAttr("rough", rough ? 1 : null)
+        .setZoomRange(track ? 11 : 12, rough ? 14 : 13)
         .setMinPixelSize(0)
         .setBufferPixels(4);
     }

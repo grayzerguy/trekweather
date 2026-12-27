@@ -181,6 +181,17 @@ export function slopeLegend(): HTMLElement {
 }
 
 /** הסבר לשכבת כיסוי השלג */
+/** מקרא לסוגי הדרכים והשבילים במפה */
+export function waysLegend(): HTMLElement {
+  const sw = (css: string) => h('i', { style: `display:inline-block;width:34px;height:8px;vertical-align:middle;${css}` });
+  return h('div', { class: 'effort-legend' },
+    h('span', {}, sw('border-top:3px solid #d32f2f;height:0'), 'שביל מסומן (בצבע הסימון)'),
+    h('span', {}, sw('border-top:2px dashed #1c1c1c;height:0'), 'שביל הליכה'),
+    h('span', {}, sw('border-top:2px solid #7a5230;border-bottom:2px solid #7a5230;background:#f6ead0;height:3px'), 'דרך עפר לרכב'),
+    h('span', {}, sw('border-top:2px solid #7a5230;border-bottom:2px solid #7a5230;background:repeating-linear-gradient(90deg,#c1121f 0 5px,#f6ead0 5px 10px);height:3px'), 'דרך קשה / רכב שטח בלבד'),
+    h('span', {}, 'לפי OpenStreetMap, לא מאומת. דרך בלי דירוג מוצגת כדרך עפר רגילה.'));
+}
+
 export function snowLegend(): HTMLElement {
   const day = new Date(Date.now() - 86400000).toISOString().slice(0, 10).split('-').reverse().join('.');
   return h('div', { class: 'effort-legend' },

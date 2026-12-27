@@ -14,7 +14,7 @@ import { alongRoute, ascDesc, measureStats, walkMinutes } from './measure';
 import { fetchGraph, routingBbox, RouterError, type Graph } from './router';
 import { densify } from './planner';
 import { demSampler } from './terrain';
-import { drawProfile, effortLegend, slopeLegend, snowLegend } from './profile';
+import { drawProfile, effortLegend, slopeLegend, snowLegend, waysLegend } from './profile';
 import { derive, reverseTrip, tripFromGpx, type Derived } from './route';
 import { areaAt } from './areas';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
@@ -717,6 +717,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     parts.push(
       h('div', { class: 'toggles' }, layer('hillshade', 'תבליט'), layer('contours', 'קווי גובה'), layer('trails', 'שבילים מסומנים'), layer('slope', 'שיפועים תלולים'), layer('snow', 'כיסוי שלג (לוויין)')),
       settings.layers.slope ? slopeLegend() : null,
+      settings.layers.trails ? h('details', { class: 'muted small' }, h('summary', {}, 'מקרא שבילים ודרכים'), waysLegend()) : null,
       settings.layers.snow ? snowLegend() : null,
       radarCtl.el,
       h('div', { class: 'toggles' },
