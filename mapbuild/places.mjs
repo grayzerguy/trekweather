@@ -15,12 +15,16 @@ export function kindOf(p) {
   if (['peak', 'volcano', 'saddle', 'ridge'].includes(p.natural)) return 'peak';
   if (p.natural === 'spring') return 'spring';
   if (p.natural === 'water' || p.waterway === 'waterfall' || p.landuse === 'reservoir') return 'water';
+  // בורות מים, מאגורות ובארות
+  if (['cistern', 'water_well', 'reservoir_covered'].includes(p.man_made) || p.historic === 'cistern' || p.water === 'cistern') return 'water';
   if (['river', 'stream', 'wadi'].includes(p.waterway) || p.natural === 'valley') return 'stream';
   if (p.leisure === 'nature_reserve' || ['national_park', 'protected_area'].includes(p.boundary)) return 'reserve';
   if (p.tourism === 'viewpoint') return 'viewpoint';
   if (['camp_site', 'picnic_site', 'alpine_hut', 'wilderness_hut'].includes(p.tourism)) return 'camp';
   if (p.natural === 'cave_entrance') return 'cave';
   if (p.tourism === 'attraction' || p.historic) return 'site';
+  // תצורות נוף בעלות שם: קשתות, סלעים, בולענים, מצוקים, קניונים
+  if (['arch', 'rock', 'stone', 'sinkhole', 'cliff', 'gorge', 'canyon'].includes(p.natural) || p.geological || p.ruins) return 'site';
   if (p.highway === 'motorway_junction' || p.junction === 'yes') return 'junction';
   return null;
 }

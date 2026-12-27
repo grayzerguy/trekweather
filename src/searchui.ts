@@ -41,15 +41,18 @@ export function searchButton(center: () => [number, number] | null, onPick: (t: 
       status, list);
     document.body.append(panel);
     input.focus();
-    const loadAll = async () => {
-      const base = regionsBase();
-      if (!base) return loadPlaces(regionBaseUrl());
-      const more = (await Promise.all(extraRegionIds().map((id) => loadSavedPlaces(regionDir(base, id) + PLACES_FILE)))).filter((m): m is PlaceIndex => !!m);
-      // רשימת ישראל שלא נטענה (למשל בלי רשת) אינה מבטלת חיפוש באזורים שכבר בטלפון
-      const main = await loadPlaces(regionBaseUrl()).catch((e) => { if (!more.length) throw e; return null; });
-      return mergeIndexes([...(main ? [main] : []), ...more]);
-    };
+    const loadAll = loadAllPlaces;
     loadAll().then((i) => { idx = i; if (panel) render(); }, (e) => { if (panel) set(status, h('span', { class: 'err' }, e instanceof Error ? e.message : 'רשימת המקומות לא נטענה.')); });
   };
   return h('button', { class: 'btn icon', 'aria-label': 'חיפוש מקום', onclick: open }, '🔍');
+}
+
+/** רשימת המקומות של ישראל ושל כל אזור נוסף שנשמר בטלפון */
+export async function loadAllPlaces(): Promise<PlaceIndex> {
+  const base = regionsBase();
+  if (!base) return loadPlaces(regionBaseUrl());
+  const more = (await Promise.all(extraRegionIds().map((id) => loadSavedPlaces(regionDir(base, id) + PLACES_FILE)))).filter((m): m is PlaceIndex => !!m);
+  // רשימת ישראל שלא נטענה (למשל בלי רשת) אינה מבטלת חיפוש באזורים שכבר בטלפון
+  const main = await loadPlaces(regionBaseUrl()).catch((e) => { if (!more.length) throw e; return null; });
+  return mergeIndexes([...(main ? [main] : []), ...more]);
 }

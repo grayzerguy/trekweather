@@ -14,6 +14,14 @@ export const KIND_NAMES: Record<string, string> = {
 };
 const KIND_RANK: Record<string, number> = { city: 0, town: 1, reserve: 2, village: 3, peak: 3, stream: 4, spring: 4, site: 5, viewpoint: 5, camp: 5, water: 6, cave: 6, junction: 6, locality: 7 };
 
+/** סוגי המקומות שמצוירים על המפה מתוך הרשימה: אלה שאינם כבר בשכבת נקודות העניין של אריחי המפה */
+export const MAP_PLACE_KINDS = ['site', 'water', 'locality'];
+
+/** נקודות למפה, כ-GeoJSON */
+export function placesGeoJson(idx: PlaceIndex, kinds = MAP_PLACE_KINDS): { type: 'FeatureCollection'; features: any[] } {
+  return { type: 'FeatureCollection', features: idx.items.filter((p) => kinds.includes(p.kind)).map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { name: p.name, kind: p.kind } })) };
+}
+
 /** נרמול להשוואה: בלי ניקוד, גרשיים ומקפים, אותיות סופיות כרגילות, אותיות קטנות */
 export function norm(s: string): string {
   return s.normalize('NFKD').replace(/\u05BE/g, ' ').replace(/[\u0591-\u05C7\u0300-\u036f]/g, '').replace(/["'`׳״’]/g, '').replace(/[-־–_.,()]/g, ' ')
@@ -115,6 +123,13 @@ export function loadPlaces(baseUrl: string, fetchFn: typeof fetch = fetch): Prom
       if (!net.ok) throw new PlacesError(`רשימת המקומות אינה זמינה בשרת (HTTP ${net.status}).`);
       await cache?.put(url, net.clone()).catch(() => {});
       res = net;
+    } else if (cache && typeof navigator !== 'undefined' && navigator.onLine) {
+      // העותק השמור משמש מיד; ברקע בודקים אם נבנתה רשימה חדשה, והיא תיכנס לשימוש בפתיחה הבאה
+      const old = res.headers.get('etag') ?? res.headers.get('last-modified');
+      void fetchFn(url, { cache: 'no-cache' }).then(async (net) => {
+        const cur = net.headers.get('etag') ?? net.headers.get('last-modified');
+        if (net.ok && cur && cur !== old) await cache.put(url, net);
+      }).catch(() => {});
     }
     try {
       return parsePlaces(await gunzipJson(res));

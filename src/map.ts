@@ -12,6 +12,8 @@ import { cachedFetch, freshJson } from './mapcache';
 import { slopeRgba, type Dem } from './terrain';
 import { darkPaint, keepsColors } from './darkmap';
 import { blurRgba } from './smooth';
+import { placesGeoJson } from './places';
+import { loadAllPlaces } from './searchui';
 import { DEM_MAXZOOM, DEM_MINZOOM, DEM_TILES, STYLE_URL } from './offline';
 import { extraRegionIds, hasLocalBase, openRegion, REGION_BOUNDS, regionBaseTile, regionTrailTile } from './regionmap';
 
@@ -416,7 +418,7 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     vis('tw-snow', !!layers.snow);
     vis('tw-contour', layers.contours);
     vis('tw-contour-label', layers.contours);
-    for (const id of ['trails-case', 'trails-line', 'trails-label', 'hike-trail-case', 'hike-trail', 'hike-trail-label', 'hike-poi', 'hike-poi-label', 'hike-parking', 'hike-way-track', 'hike-way-path']) vis(id, layers.trails);
+    for (const id of ['trails-case', 'trails-line', 'trails-label', 'hike-trail-case', 'hike-trail', 'hike-trail-label', 'hike-poi', 'hike-poi-label', 'hike-parking', 'hike-place', 'hike-place-label', 'hike-way-track', 'hike-way-path']) vis(id, layers.trails);
   };
   const applyTrails = () => src('trails')?.setData(trails ? { type: 'FeatureCollection', features: trails.features } as any : empty);
   const applyPosition = () => {
@@ -467,6 +469,7 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
   ] } as any);
   const applyTrack = () => src('rec')?.setData(track.length > 1 ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: track } } as any : empty);
 
+  let alive = true;
   map.on('load', () => {
     loaded = true;
     applyDark();
@@ -524,6 +527,15 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     map.addLayer({ id: 'me-link', type: 'line', source: 'me', filter: ['==', ['get', 'kind'], 'link'], paint: { 'line-color': '#0a84ff', 'line-width': 2, 'line-dasharray': [1, 1.5] } });
     map.addLayer({ id: 'me-dot', type: 'circle', source: 'me', filter: ['==', ['get', 'kind'], 'me'], paint: { 'circle-radius': 8, 'circle-color': '#0a84ff', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } });
     map.addSource('draft', { type: 'geojson', data: empty });
+    // נקודות עניין מרשימת המקומות (אתרים, בורות מים ומקומות בעלי שם), שאינן בשכבת הנקודות של אריחי המפה
+    map.addSource('tw-places', { type: 'geojson', data: empty });
+    const placeColor = ['match', ['get', 'kind'], 'water', '#0b6fd6', 'site', '#8a4b00', '#444444'];
+    map.addLayer({ id: 'hike-place', type: 'circle', source: 'tw-places', minzoom: 12,
+      paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 2.5, 15, 5], 'circle-color': placeColor as any, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } });
+    map.addLayer({ id: 'hike-place-label', type: 'symbol', source: 'tw-places', minzoom: 12.5,
+      layout: { 'text-field': ['get', 'name'], 'text-size': 11.5, 'text-font': ['Noto Sans Regular'], 'text-anchor': 'top', 'text-offset': [0, 0.6], 'text-max-width': 8, 'text-optional': true },
+      paint: { 'text-color': placeColor as any, 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.5 } });
+    void loadAllPlaces().then((idx) => { if (alive) (map.getSource('tw-places') as maplibregl.GeoJSONSource | undefined)?.setData(placesGeoJson(idx) as any); }).catch(() => { /* בלי רשימת מקומות המפה נשארת כמו שהיא */ });
     map.addLayer({ id: 'draft-casing', type: 'line', source: 'draft', filter: ['==', ['get', 'k'], 'line'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 7, 'line-opacity': 0.8 } });
     map.addLayer({ id: 'draft-line', type: 'line', source: 'draft', filter: ['==', ['get', 'k'], 'line'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#6a3df0', 'line-width': 4 } });
     map.addLayer({ id: 'draft-pts', type: 'circle', source: 'draft', filter: ['!=', ['get', 'k'], 'line'], paint: { 'circle-radius': ['match', ['get', 'k'], 'start', 8, 6], 'circle-color': ['match', ['get', 'k'], 'start', '#1b7f3b', '#ffffff'], 'circle-stroke-color': ['match', ['get', 'k'], 'start', '#ffffff', '#6a3df0'], 'circle-stroke-width': 3 } });
@@ -640,6 +652,7 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
       map.resize();
     },
     destroy() {
+      alive = false;
       map.remove();
     },
   };

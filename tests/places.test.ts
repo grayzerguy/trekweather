@@ -62,3 +62,22 @@ describe('place search', () => {
     expect(parseCoords('131, 35')).toBeNull();
   });
 });
+
+import { placesGeoJson, parsePlaces as pp } from '../src/places';
+// @ts-expect-error קובץ בנייה ב-JavaScript בלי הצהרות טיפוסים
+import { kindOf as ko } from '../mapbuild/places.mjs';
+describe('places on the map', () => {
+  it('draws sites, water points and localities, and leaves out kinds the map tiles already show', () => {
+    const idx = pp({ format: 'trekweather-places-1', kinds: ['site', 'peak', 'water', 'locality'], items: [['הסדקים הדרומיים', 0, 3072477, 3491309], ['הר גמל', 1, 3061000, 3480000], ['מאגורה', 2, 3070000, 3490000], ['מקום', 3, 3071000, 3491000]] });
+    const g = placesGeoJson(idx);
+    expect(g.features.map((f) => f.properties.name)).toEqual(['הסדקים הדרומיים', 'מאגורה', 'מקום']);
+    expect(g.features[0].geometry.coordinates).toEqual([34.91309, 30.72477]);
+  });
+  it('indexes cisterns and wells as water points and named landforms as sites', () => {
+    expect(ko({ man_made: 'cistern' })).toBe('water');
+    expect(ko({ man_made: 'water_well' })).toBe('water');
+    expect(ko({ natural: 'arch' })).toBe('site');
+    expect(ko({ natural: 'cliff' })).toBe('site');
+    expect(ko({ natural: 'peak' })).toBe('peak');
+  });
+});

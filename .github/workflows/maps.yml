@@ -54,7 +54,7 @@ jobs:
       - name: Build place-search index
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
-          osmium tags-filter "data/sources/$AREA.osm.pbf" n/place nwr/natural=peak,volcano,saddle,ridge,spring,cave_entrance,valley,water nwr/waterway=river,stream,wadi,waterfall \
+          osmium tags-filter "data/sources/$AREA.osm.pbf" n/place nwr/natural=peak,volcano,saddle,ridge,spring,cave_entrance,valley,water,arch,rock,stone,sinkhole,cliff,gorge,canyon nwr/man_made=cistern,water_well,reservoir_covered nwr/water=cistern nwr/geological nwr/ruins nwr/waterway=river,stream,wadi,waterfall \
             nwr/leisure=nature_reserve nwr/boundary=national_park,protected_area nwr/tourism=viewpoint,camp_site,picnic_site,alpine_hut,wilderness_hut,attraction nwr/historic n/highway=motorway_junction \
             -o data/places.osm.pbf --overwrite
           osmium export data/places.osm.pbf -f geojsonseq -o - | node mapbuild/places.mjs data/places.json.gz
