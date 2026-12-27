@@ -75,6 +75,8 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   let wakeState: 'on' | 'off' | 'unsupported' = 'wakeLock' in navigator ? 'off' : 'unsupported';
   let audio: AudioContext | null = null;
   let wakeBusy = false;
+  let wakeNoteDone = (() => { try { return sessionStorage.getItem('tw-wake-note') === '1'; } catch { return false; } })();
+  let wakeNoteTimer: number | null = null;
   let watchStartedAt = 0;
   let savedTrack: Track | null = null;
   const fixes: GpsFix[] = [];
@@ -623,14 +625,17 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     const jumpText = lastJump && (suspect || now - lastJump.at < 600000)
       ? `${suspect ? 'המיקום קפץ' : `ב-${fmtTime(lastJump.at, trip?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone)} המיקום קפץ`} ${dist(lastJump.distM)} בתוך ${Math.round(lastJump.dtS)} שניות. ייתכן שיבוש GPS: השווה לשטח ולמפה.${suspect ? ' הנקודה הכחולה נשארה במקום האחרון שנחשב אמין, וההקלטה והתראת הירידה מהמסלול מושהות. אפשר לסמן מיקום ידנית בלוח.' : ''}`
       : '';
-    const wakeFail = settings.nav.keepAwake && watchId != null && wakeState !== 'on' && !wakeBusy && document.visibilityState === 'visible';
+    const wakeFail = !wakeNoteDone && settings.nav.keepAwake && watchId != null && wakeState !== 'on' && !wakeBusy && document.visibilityState === 'visible';
+    // ההודעה על מסך שלא נשאר דלוק מוצגת פעם אחת, נסגרת בנגיעה, ונעלמת לבד אחרי 12 שניות
+    if (wakeFail && wakeNoteTimer == null) wakeNoteTimer = window.setTimeout(() => { wakeNoteDone = true; try { sessionStorage.setItem('tw-wake-note', '1'); } catch { /* אין אחסון */ } render(); }, 12000);
     const text0 = jumpText ? jumpText : stale ? `המיקום לא התעדכן כבר ${fmtDuration(now - fix!.at)}. ייתכן שאין קליטת GPS.` : fix && fix.accuracyM > 60 ? `דיוק המיקום נמוך (±${Math.round(fix.accuracyM)} מ׳). התראת ירידה מהמסלול מושהית.` : notice;
     const milText = milNow != null ? `אתה בשטח שמסומן ב-OpenStreetMap כשטח צבאי${milNow ? ` (${milNow})` : ''}. ייתכן שזה שטח אש שדורש תיאום. זו אינה השכבה הרשמית.` : '';
     const text = picking ? 'גע במפה במקום שבו אתה נמצא.'
       : manual ? 'מיקום ידני: הנקודה הכחולה היא המקום שסימנת, וה-GPS אינו מוצג. אין התראת ירידה מהמסלול ואין הקלטה. לחזרה: "חזור למיקום מה-GPS" בלוח.'
-      : text0 || milText || (wakeFail ? 'המסך לא יישאר דלוק: כשהוא ייכבה, המעקב, ההתראות וההקלטה ייעצרו. בטל נעילה אוטומטית בהגדרות הטלפון.' : '');
+      : text0 || milText || (wakeFail ? 'המסך לא יישאר דלוק לבד: כשהוא ייכבה, המעקב וההקלטה ייעצרו. אפשר לבטל נעילה אוטומטית בהגדרות הטלפון. (גע לסגירה)' : '');
     noteBox.classList.toggle('hidden', !text);
     noteBox.textContent = text;
+    noteBox.onclick = wakeFail && text.startsWith('המסך לא יישאר') ? () => { wakeNoteDone = true; try { sessionStorage.setItem('tw-wake-note', '1'); } catch { /* אין אחסון */ } render(); } : null;
   }
   function renderDetails() {
     details.classList.toggle('hidden', !expanded);
@@ -794,6 +799,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     disposed = true;
     radarCtl.dispose();
     clearInterval(timer);
+    if (wakeNoteTimer != null) clearTimeout(wakeNoteTimer);
     stopGps();
     if (rec) flushRec();
     window.removeEventListener('resize', onResize);
