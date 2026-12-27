@@ -185,10 +185,12 @@ export function slopeLegend(): HTMLElement {
 export function waysLegend(): HTMLElement {
   const sw = (css: string) => h('i', { style: `display:inline-block;width:34px;height:8px;vertical-align:middle;${css}` });
   return h('div', { class: 'effort-legend' },
-    h('span', {}, sw('border-top:3px solid #d32f2f;height:0'), 'שביל מסומן (בצבע הסימון)'),
-    h('span', {}, sw('border-top:2px dashed #1c1c1c;height:0'), 'שביל הליכה'),
-    h('span', {}, sw('border-top:2px solid #7a5230;border-bottom:2px solid #7a5230;background:#f6ead0;height:3px'), 'דרך עפר לרכב'),
-    h('span', {}, sw('border-top:2px solid #7a5230;border-bottom:2px solid #7a5230;background:repeating-linear-gradient(90deg,#c1121f 0 5px,#f6ead0 5px 10px);height:3px'), 'דרך קשה / רכב שטח בלבד'),
+    h('span', {}, sw('border-top:4px dotted #d32f2f;height:0;background:#fff6e0'), 'שביל מסומן (נקודות בצבע הסימון)'),
+    h('span', {}, sw('border-top:3px dotted #111;height:0'), 'שביל הליכה לא מסומן'),
+    h('span', {}, sw('border-top:2px dashed #8a5a3c;border-bottom:2px dashed #8a5a3c;background:#fffaf0;height:3px'), 'דרך עפר לרכב'),
+    h('span', {}, sw('border-top:2px dashed #8a5a3c;border-bottom:2px dashed #8a5a3c;background:repeating-linear-gradient(90deg,#c1121f 0 5px,#fffaf0 5px 10px);height:3px'), 'דרך קשה / רכב שטח בלבד'),
+    h('span', {}, sw('border-top:2px dashed #5aa2ec;height:0'), 'נחל אכזב'),
+    h('span', {}, sw('border-top:2px solid #8d6e63;height:0'), 'מצוק (השיניים לצד הנמוך)'),
     h('span', {}, 'לפי OpenStreetMap, לא מאומת. דרך בלי דירוג מוצגת כדרך עפר רגילה.'));
 }
 

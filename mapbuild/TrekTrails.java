@@ -91,6 +91,10 @@ public class TrekTrails implements Profile {
         .setMinPixelSize(0)
         .setBufferPixels(4);
     }
+    // מצוקים: הצד הנמוך מימין לכיוון הקו, לפי המוסכמה של OpenStreetMap
+    if (f.canBeLine() && f.hasTag("natural", "cliff")) {
+      features.line("cliff").setZoomRange(12, 14).setMinPixelSize(0).setBufferPixels(4);
+    }
     // שמורות טבע וגנים לאומיים, ושטחים צבאיים, כפי שהם ממופים ב-OpenStreetMap (לא שכבה רשמית)
     if (f.canBePolygon()) {
       String area = f.hasTag("landuse", "military") || f.hasTag("military", "danger_area", "range", "training_area") ? "military"

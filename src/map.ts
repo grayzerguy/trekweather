@@ -223,17 +223,34 @@ async function buildStyle(): Promise<{ style: any; fromCache: boolean }> {
   const isTrack = ['==', ['get', 'class'], 'track'];
   const noTunnel = ['!=', ['get', 'brunnel'], 'tunnel'];
   const hikeBase = [
-    // דרך עפר לרכב: שני קווים חומים מקבילים (מתאר חום ומילוי בהיר). שביל הליכה: קו שחור מקווקו.
+    // דרך עפר לרכב: שני קווים חומים מקווקווים מקבילים (מתאר מקווקו ומילוי בהיר). שביל הליכה: נקודות שחורות.
     { id: 'tw-track', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', minzoom: 11, filter: ['all', isTrack, noTunnel],
       layout: { 'line-cap': 'butt', 'line-join': 'round' },
-      paint: { 'line-color': '#7a5230', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 13, 1.4, 14, 3.4, 18, 9] } },
+      paint: { 'line-color': '#8a5a3c', 'line-dasharray': [4, 1.2], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.7, 13, 1.6, 14, 4.2, 18, 10] } },
     { id: 'tw-track-fill', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', minzoom: 13.5, filter: ['all', isTrack, noTunnel],
       layout: { 'line-cap': 'butt', 'line-join': 'round' },
-      paint: { 'line-color': '#f6ead0', 'line-width': ['interpolate', ['linear'], ['zoom'], 13.5, 0.4, 14, 1.6, 18, 5.5] } },
+      paint: { 'line-color': '#fffaf0', 'line-width': ['interpolate', ['linear'], ['zoom'], 13.5, 0.4, 14, 1.8, 18, 5.5] } },
     { id: 'tw-path', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', minzoom: 12, filter: ['all', isPath, noTunnel],
-      layout: { 'line-join': 'round' },
-      paint: { 'line-color': '#1c1c1c', 'line-dasharray': [3, 2], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.7, 14, 1.5, 18, 3.5] } },
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#111111', 'line-dasharray': [0.01, 2], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.9, 14, 2, 18, 4] } },
   ];
+  for (const l of layers) {
+    if (l.id === 'waterway_river' || l.id === 'waterway_other') {
+      const base = l.filter;
+      l.filter = ['all', base, ['!=', ['get', 'intermittent'], 1]];
+      l.paint = { 'line-color': '#3f8fe0', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.8, 14, 2.2, 18, 5] };
+      l.minzoom = 9;
+    }
+    if (l.id === 'waterway_line_label') {
+      l.minzoom = 12;
+      l.layout = { ...l.layout, 'text-size': 13, 'symbol-spacing': 300, 'text-letter-spacing': 0.15 };
+      l.paint = { 'text-color': '#1a5fc4', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.6 };
+    }
+  }
+  const riverIdx = layers.findIndex((l) => l.id === 'waterway_other');
+  if (riverIdx >= 0) layers.splice(riverIdx + 1, 0, { id: 'tw-wadi', type: 'line', source: 'openmaptiles', 'source-layer': 'waterway', minzoom: 11,
+    filter: ['all', ['==', ['get', 'intermittent'], 1], ['!=', ['get', 'brunnel'], 'tunnel']], layout: { 'line-join': 'round' },
+    paint: { 'line-color': '#5aa2ec', 'line-dasharray': [5, 3], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.8, 14, 2, 18, 4.5] } });
   const pathIdx = layers.findIndex((l) => l.id === 'road_path_pedestrian');
   layers.splice(pathIdx < 0 ? layers.length : pathIdx + 1, 0, ...hikeBase);
   const pathName = layers.find((l) => l.id === 'highway-name-path');
@@ -256,16 +273,25 @@ async function buildStyle(): Promise<{ style: any; fromCache: boolean }> {
       paint: { 'line-color': areaColor, 'line-opacity': 0.75, 'line-width': 1.4, 'line-dasharray': [4, 2] } },
     // דרכי עפר ושבילים לא מסומנים בזום 11 עד 13 (מזום 14 הם מגיעים ממפת הבסיס)
     { id: 'hike-way-track', type: 'line', source: 'hike', 'source-layer': 'way', maxzoom: 14, filter: ['==', ['get', 'kind'], 'track'],
-      layout: { 'line-join': 'round' }, paint: { 'line-color': '#7a5230', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.5, 13, 1.1] } },
+      layout: { 'line-join': 'round' }, paint: { 'line-color': '#8a5a3c', 'line-dasharray': [4, 1.2], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.5, 13, 1.1] } },
     { id: 'hike-way-path', type: 'line', source: 'hike', 'source-layer': 'way', maxzoom: 14, filter: ['==', ['get', 'kind'], 'path'],
-      layout: { 'line-join': 'round' }, paint: { 'line-color': '#1c1c1c', 'line-dasharray': [3, 2], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.6, 13, 1] } },
+      layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#111111', 'line-dasharray': [0.01, 2], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.9, 13, 1.4] } },
     // דרך קשה או לרכב שטח בלבד (tracktype grade4/5, 4wd_only, או משטח גרוע): קו אדום מקווקו במרכז הדרך. קיים רק במפה שנבנתה אחרי 28.12.2026.
     { id: 'hike-way-4x4', type: 'line', source: 'hike', 'source-layer': 'way', minzoom: 12, filter: ['==', ['get', 'rough'], 1],
       layout: { 'line-join': 'round' }, paint: { 'line-color': '#c1121f', 'line-dasharray': [2, 2], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.8, 14, 1.4, 18, 3] } },
+    // מצוקים (natural=cliff): קו חום עם שיניים לצד הנמוך. קיים רק במפה שנבנתה אחרי 28.12.2026.
+    { id: 'hike-cliff', type: 'line', source: 'hike', 'source-layer': 'cliff', minzoom: 12, layout: { 'line-join': 'round' },
+      paint: { 'line-color': '#8d6e63', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.8, 15, 1.8] } },
+    { id: 'hike-cliff-ticks', type: 'symbol', source: 'hike', 'source-layer': 'cliff', minzoom: 13,
+      layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 13, 9, 16, 16], 'text-field': '|', 'text-size': ['interpolate', ['linear'], ['zoom'], 13, 9, 16, 14], 'text-font': ['Noto Sans Bold'],
+        'text-offset': [0, 0.55], 'text-keep-upright': false, 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-padding': 0, 'text-rotate': 0 },
+      paint: { 'text-color': '#8d6e63' } },
+    { id: 'hike-trail-edge', type: 'line', source: 'hike', 'source-layer': 'trail', minzoom: 12, layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#c98a2b', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 4.6, 14, 7.5, 17, 12] } },
     { id: 'hike-trail-case', type: 'line', source: 'hike', 'source-layer': 'trail', layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': '#ffffff', 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2.5, 13, 5, 17, 9] } },
+      paint: { 'line-color': '#fff6e0', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2.5, 12, 3.6, 14, 6, 17, 10] } },
     { id: 'hike-trail', type: 'line', source: 'hike', 'source-layer': 'trail', layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.3, 13, 3, 17, 5.5] } },
+      paint: { 'line-color': ['get', 'color'], 'line-dasharray': [0.01, 1.7], 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.6, 12, 2.6, 14, 4, 17, 6.5] } },
     { id: 'hike-trail-label', type: 'symbol', source: 'hike', 'source-layer': 'trail', minzoom: 12, filter: ['any', ['has', 'name'], ['has', 'ref']],
       layout: { 'symbol-placement': 'line', 'symbol-spacing': 400, 'text-field': ['coalesce', ['get', 'name'], ['get', 'ref']], 'text-size': 12, 'text-font': ['Noto Sans Bold'] },
       paint: { 'text-color': '#222222', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.8 } },
@@ -425,7 +451,7 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     vis('tw-snow', !!layers.snow);
     vis('tw-contour', layers.contours);
     vis('tw-contour-label', layers.contours);
-    for (const id of ['trails-case', 'trails-line', 'trails-label', 'hike-trail-case', 'hike-trail', 'hike-trail-label', 'hike-poi', 'hike-poi-label', 'hike-parking', 'hike-place', 'hike-place-label', 'hike-way-track', 'hike-way-path', 'hike-way-4x4']) vis(id, layers.trails);
+    for (const id of ['trails-case', 'trails-line', 'trails-label', 'hike-trail-edge', 'hike-trail-case', 'hike-trail', 'hike-trail-label', 'hike-cliff', 'hike-cliff-ticks', 'hike-poi', 'hike-poi-label', 'hike-parking', 'hike-place', 'hike-place-label', 'hike-way-track', 'hike-way-path', 'hike-way-4x4']) vis(id, layers.trails);
   };
   const applyTrails = () => src('trails')?.setData(trails ? { type: 'FeatureCollection', features: trails.features } as any : empty);
   const applyPosition = () => {

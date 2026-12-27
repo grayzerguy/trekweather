@@ -74,5 +74,5 @@ export function darkPaint(v: unknown, top = true): unknown {
 }
 
 /** שכבות ששומרות על הצבעים שלהן גם במפה כהה: שכבות מידע, המסלול, סימון השבילים והמיקום */
-const KEEP = /^(tw-snow|tw-slope|tw-hillshade|radar|sat|cloud|route|samples|rec-|me-|draft-|trails-|hike-trail)/;
+const KEEP = /^(tw-snow|tw-slope|tw-hillshade|radar|sat|cloud|route|samples|rec-|me-|draft-|trails-|hike-trail$|hike-trail-label)/;
 export const keepsColors = (layerId: string, type: string) => type === 'raster' || type === 'hillshade' || KEEP.test(layerId);
