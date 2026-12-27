@@ -66,7 +66,12 @@ public class TrekTrails implements Profile {
       for (var info : f.relationInfo(Route.class)) {
         Route r = info.relation();
         boolean major = "iwn".equals(r.network()) || "nwn".equals(r.network());
+        // על מה השביל המסומן עובר: דרך לרכב (track), כביש או דרך סלולה (road), או שביל הליכה (path)
+        String on = f.hasTag("highway", "track") ? "track"
+          : f.hasTag("highway", "path", "footway", "steps", "bridleway", "cycleway", "pedestrian", "via_ferrata") ? "path"
+          : f.hasTag("highway") ? "road" : "path";
         features.line("trail")
+          .setAttr("on", on)
           .setAttr("color", r.color())
           .setAttr("name", r.nameHe() != null ? r.nameHe() : r.name())
           .setAttr("name_int", r.name())

@@ -185,7 +185,8 @@ export function slopeLegend(): HTMLElement {
 export function waysLegend(): HTMLElement {
   const sw = (css: string) => h('i', { style: `display:inline-block;width:34px;height:8px;vertical-align:middle;${css}` });
   return h('div', { class: 'effort-legend' },
-    h('span', {}, sw('border-top:4px dotted #d32f2f;height:0;background:#fff6e0'), 'שביל מסומן (נקודות בצבע הסימון)'),
+    h('span', {}, sw('border-top:4px dashed #d32f2f;height:0;background:#fff'), 'שביל מסומן להולכי רגל (קו מקווקו בצבע הסימון)'),
+    h('span', {}, sw('border-top:3px solid #d32f2f;border-bottom:3px solid #d32f2f;background:#fffaf0;height:3px'), 'שביל מסומן על דרך לרכב (שני קווים בצבע הסימון)'),
     h('span', {}, sw('border-top:3px dotted #111;height:0'), 'שביל הליכה לא מסומן'),
     h('span', {}, sw('border-top:2px dashed #8a5a3c;border-bottom:2px dashed #8a5a3c;background:#fffaf0;height:3px'), 'דרך עפר לרכב'),
     h('span', {}, sw('border-top:2px dashed #8a5a3c;border-bottom:2px dashed #8a5a3c;background:repeating-linear-gradient(90deg,#c1121f 0 5px,#fffaf0 5px 10px);height:3px'), 'דרך קשה / רכב שטח בלבד'),
