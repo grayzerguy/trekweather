@@ -215,3 +215,13 @@ details.folder > summary { font-weight: 800; font-size: 1.1rem; padding: 10px 4p
 /* מפה כהה בניווט: היפוך בהירות עם שמירה על הגוונים */
 
 .warn { color: #b45309; font-weight: 600; }
+
+.nav-pointwx { border-color: #0a84ff; max-height: 44%; overflow-y: auto; }
+.nav-pointwx .wx-now { display: flex; gap: 10px; align-items: center; margin: 4px 0; }
+.nav-pointwx .wx-scroll { max-height: 130px; overflow-y: auto; margin: 6px 0; border: 1px solid var(--line); border-radius: 8px; }
+.wx-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.wx-table th, .wx-table td { padding: 4px 6px; text-align: start; border-bottom: 1px solid var(--line); }
+.wx-table thead th { position: sticky; top: 0; background: var(--card); }
+.wx-table tr.lv1 td:last-child { color: var(--l1); font-weight: 700; }
+.wx-table tr.lv2 td:last-child { color: var(--l2); font-weight: 700; }
+.wx-table tr.lv3 td:last-child { color: var(--l3); font-weight: 700; }

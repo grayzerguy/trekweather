@@ -8,6 +8,8 @@ import { parseGpx } from './gpx';
 import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
 import { createMap, fetchDemTile, type RouteMap } from './map';
 import { addFix, compassName, OffRouteMonitor, OFF_ROUTE_DEFAULTS, recentSpeedKmh, remaining, smoothAngle, trackStats, trackToGpx, type GpsFix, type Track, JumpDetector } from './nav';
+import { fetchPointWx, renderPointWx, type PointWx } from './pointwx';
+import { ForecastError } from './openmeteo';
 import { alongRoute, ascDesc, measureStats, walkMinutes } from './measure';
 import { fetchGraph, routingBbox, RouterError, type Graph } from './router';
 import { densify } from './planner';
@@ -112,6 +114,49 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   let mGraph: Graph | null = null;
   let mRoadsOnly = false;
   const measureBox = h('div', { class: 'nav-measure hidden', role: 'status' });
+  // ---- מזג אוויר בנקודה: המיקום שלי או נקודה שנבחרה במפה ----
+  let wxOpen = false, wxBusy = false, wxErr = '', wxGen = 0;
+  let wx: PointWx | null = null, wxLabel = '';
+  const wxBox = h('div', { class: 'nav-measure nav-pointwx hidden', role: 'status' });
+  const wxBtn = h('button', { class: 'fab', 'aria-label': 'מזג אוויר בנקודה', onclick: () => { if (wxOpen) closeWx(); else openWx(); } }, '🌤');
+  function openWx() {
+    if (measure) closeMeasure();
+    wxOpen = true; picking = false; expanded = false; wx = null; wxErr = '';
+    render();
+    if (fix && !suspect) void loadWx(fix.lat, fix.lon, 'המיקום שלי'); else renderWx();
+  }
+  function closeWx() { wxOpen = false; wxGen++; wxBusy = false; wx = null; map?.showPlace(null); render(); }
+  async function loadWx(lat: number, lon: number, label: string) {
+    const gen = ++wxGen;
+    wxBusy = true; wxErr = ''; wxLabel = label; renderWx();
+    if (label !== 'המיקום שלי') { follow = false; map?.showPlace({ lat, lon, name: 'תחזית כאן' }); renderFabs(); } else map?.showPlace(null);
+    try {
+      const ele = await sampleEle(lat, lon).catch(() => null);
+      const r = await fetchPointWx(lat, lon, ele, settings);
+      if (gen !== wxGen) return;
+      wx = r;
+    } catch (e) {
+      if (gen !== wxGen) return;
+      wx = null;
+      wxErr = (e instanceof ForecastError ? e.message : 'משיכת התחזית נכשלה: ' + (e as Error).message) + ' אין תחזית להציג, וזה אינו אומר שמזג האוויר טוב.';
+    }
+    wxBusy = false; renderWx();
+  }
+  function renderWx() {
+    wxBtn.classList.toggle('on', wxOpen);
+    if (!wxOpen) { wxBox.classList.add('hidden'); return; }
+    wxBox.classList.remove('hidden');
+    set(wxBox,
+      h('div', {}, h('b', {}, 'מזג אוויר בנקודה'), ' ', h('span', { class: 'muted small' }, 'גע במפה כדי לבחור נקודה אחרת.')),
+      wxBusy ? h('div', { class: 'muted' }, `מושך תחזית (${wxLabel})…`) : null,
+      wxErr ? h('div', { class: 'err', role: 'alert' }, wxErr) : null,
+      !wxBusy && wx ? renderPointWx(wx, wxLabel) : null,
+      !wxBusy && !wx && !wxErr ? h('div', {}, 'אין עדיין מיקום GPS. גע במפה בנקודה שרוצים לבדוק.') : null,
+      h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap' },
+        fix && !suspect ? h('button', { class: 'small', disabled: wxBusy, onclick: () => void loadWx(fix!.lat, fix!.lon, 'המיקום שלי') }, 'במיקום שלי') : null,
+        wx ? h('button', { class: 'small', disabled: wxBusy, onclick: () => void loadWx(wx!.lat, wx!.lon, wxLabel) }, 'רענן') : null,
+        h('button', { class: 'small', onclick: () => closeWx() }, 'סגור')));
+  }
   const sampleEle = demSampler(fetchDemTile, 12);
   const measureBtn = h('button', { class: 'fab', 'aria-label': 'מדידת מרחק על המפה', onclick: () => { if (measure) closeMeasure(); else openMeasure(); } }, '📏');
   function drawMeasure() {
@@ -119,7 +164,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     map?.setDraft(line, (measure ?? []).map(([la, lo]) => [lo, la] as [number, number]));
   }
   function resetMeasure() { mLegs = []; mBusy = false; mMsg = ''; mGen++; }
-  function openMeasure() { measure = []; resetMeasure(); picking = false; follow = false; expanded = false; drawMeasure(); render(); }
+  function openMeasure() { if (wxOpen) { wxOpen = false; wxGen++; wx = null; map?.showPlace(null); } measure = []; resetMeasure(); picking = false; follow = false; expanded = false; drawMeasure(); render(); }
   function closeMeasure() { measure = null; resetMeasure(); map?.setDraft([], []); render(); }
   /**
    * גרף דרכים שמכסה את שתי הנקודות; מוריד חדש רק כשצריך.
@@ -247,8 +292,8 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       h('div', { class: 'nav-title' }, trip ? trip.name : 'TrekWeather'),
       searchButton(() => map?.center() ?? null, (t) => { follow = false; renderFabs(); map?.showPlace(t); }),
       trip ? null : h('a', { class: 'btn icon', href: '#/settings', 'aria-label': 'הגדרות' }, '⚙')),
-    alertBox, noteBox, measureBox,
-    h('div', { class: 'nav-fabs' }, measureBtn, followBtn, compassBtn, fitBtn, recBtn),
+    alertBox, noteBox, measureBox, wxBox,
+    h('div', { class: 'nav-fabs' }, wxBtn, measureBtn, followBtn, compassBtn, fitBtn, recBtn),
     h('div', { class: 'nav-sheet' }, handle, summary, details),
   );
   document.documentElement.classList.add('navmode');
@@ -432,6 +477,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   }
   function onMapClick(lat: number, lon: number) {
     if (measure) return void addMeasure(lat, lon);
+    if (wxOpen) return void loadWx(lat, lon, 'נקודה שנבחרה במפה');
     if (!picking) return;
     picking = false;
     manual = true;
@@ -514,6 +560,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   const cell = (value: string, label: string, cls = '') => h('div', { class: cls }, h('b', {}, num(value)), h('span', {}, label));
   function renderFabs() {
     renderMeasure();
+    renderWx();
     followBtn.classList.toggle('on', watchId != null && follow);
     followBtn.classList.toggle('off', watchId == null);
     compassBtn.classList.toggle('on', settings.nav.headingUp);
