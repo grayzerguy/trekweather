@@ -310,7 +310,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   const needle = h('span', { class: 'needle' }, h('i', {}), 'N');
   const compassBtn = h('button', { class: 'fab compass', 'aria-label': 'כיוון המפה', onclick: () => onCompass() }, needle);
   const recBtn = h('button', { class: 'fab rec', 'aria-label': 'הקלטת מסלול', onclick: () => onRecord() }, icon('record', 26));
-  const fitBtn = trip ? h('button', { class: 'fab', 'aria-label': 'הצג את כל המסלול', onclick: () => { follow = false; settings.nav.headingUp = false; map?.setBearing(0); map?.fitRoute(); renderFabs(); } }, '⤢') : null;
+  const fitBtn = trip ? h('button', { class: 'fab', 'aria-label': 'הצג את כל המסלול', onclick: () => { follow = false; settings.nav.headingUp = false; map?.setBearing(0); map?.fitRoute(); renderFabs(); } }, icon('fit', 26)) : null;
   const root = h('div', { class: 'nav' },
     mapEl,
     h('div', { class: 'nav-top' },
