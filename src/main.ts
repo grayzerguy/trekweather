@@ -35,7 +35,7 @@ import { indexAtDistance } from './geo';
 import { snapshot } from './planning';
 import { fetchAir } from './airq';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -143,21 +143,26 @@ async function viewHome() {
   set(app, 
     topBar('המסלולים שלי', true, '#/'),
     msg,
-    h('a', { class: 'btn block', href: '#/', style: 'margin-bottom:10px' }, 'מפה וניווט חופשי'),
-    h('button', { class: 'primary block', onclick: () => fileInput.click() }, 'טען מסלול GPX'),
-    h('a', { class: 'btn block', href: '#/plan', style: 'margin-top:10px' }, 'תכנן מסלול חדש על המפה'),
+    h('div', { class: 'tiles' },
+      h('a', { class: 'btn tile primary', href: '#/' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, '🧭'), 'מפה וניווט חופשי'),
+      h('button', { class: 'tile', onclick: () => fileInput.click() }, h('span', { class: 'ico', 'aria-hidden': 'true' }, '📂'), 'טען מסלול GPX'),
+      h('a', { class: 'btn tile', href: '#/plan' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, '✏️'), 'תכנן מסלול חדש על המפה'),
+      h('a', { class: 'btn tile', href: '#/maps' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, '🗺️'), 'מפות להורדה'),
+      h('a', { class: 'btn tile wide sos', href: '#/sos' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, '🆘'), 'כרטיס חירום')),
     fileInput,
-    h('p', { class: 'muted', style: 'margin-top:8px' }, 'המסלול נשמר רק בטלפון הזה. לצורך התחזית והמפה נשלחות נקודות לאורך המסלול ל-Open-Meteo ולשרת המפות.'),
-    h('h2', { style: 'margin-top:16px' }, 'הטיולים שלי'),
+    h('h2', { class: 'section' }, 'הטיולים שלי'),
     trips.length === 0 ? h('p', { class: 'muted' }, 'עדיין לא נטען מסלול.') : null,
     ...(() => {
       const card = (t: Trip) => {
         const d = derive(t, settings);
         return h('a', { class: 'card trip-link', href: `#/trip/${t.id}` },
           h('b', {}, t.name),
-          h('div', { class: 'muted' }, num(`${km(d.totalM)} ק"מ`), d.hasEle ? [' · ', num(`↑${fmt(d.ascent)} מ׳`)] : null, ' · יציאה ', fmtDayTime(t.plan.departUtc, t.tz),
-            t.forecast ? ` · תחזית ${fmtAge(Date.now() - t.forecast.fetchedAt)}` : ' · אין תחזית',
-            packIds.has(t.id) ? ' · מפה שמורה לאופליין' : ''));
+          h('div', { class: 'meta' },
+            h('span', { class: 'pill strong' }, num(`${km(d.totalM)} ק"מ`)),
+            d.hasEle ? h('span', { class: 'pill strong' }, num(`↑${fmt(d.ascent)} מ׳`)) : null,
+            h('span', { class: 'pill' }, 'יציאה ', fmtDayTime(t.plan.departUtc, t.tz)),
+            h('span', { class: 'pill' }, t.forecast ? `תחזית ${fmtAge(Date.now() - t.forecast.fetchedAt)}` : 'אין תחזית'),
+            packIds.has(t.id) ? h('span', { class: 'pill' }, 'שמור לאופליין') : null));
       };
       const groups = groupByFolder(trips);
       // בלי תיקיות בכלל: רשימה רגילה, כמו קודם
@@ -187,10 +192,9 @@ async function viewHome() {
         return det;
       });
     })(),
-    tracks.length ? h('h2', { style: 'margin-top:16px' }, 'הקלטות') : null,
+    tracks.length ? h('h2', { class: 'section' }, 'הקלטות') : null,
     ...tracks.map(trackCard),
-    h('a', { class: 'btn block', href: '#/maps', style: 'margin:12px 0' }, 'מפות שמורות והורדת מפת ישראל'),
-    h('a', { class: 'btn block', href: '#/sos', style: 'margin:12px 0' }, 'כרטיס חירום'),
+    h('p', { class: 'muted small', style: 'margin-top:12px' }, 'המסלולים נשמרים רק בטלפון הזה. לצורך התחזית והמפה נשלחות נקודות לאורך המסלול ל-Open-Meteo ולשרת המפות.'),
     installGuide(),
     credits(),
   );

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#0d3b66"/>
+  <rect width="512" height="512" fill="#1d5c3f"/>
   <circle cx="360" cy="150" r="46" fill="#ffd54a"/>
   <path d="M60 400 L200 170 L262 270 L310 205 L452 400 Z" fill="#ffffff"/>
   <path d="M200 170 L232 222 L206 240 L186 220 L168 236 Z" fill="#8ec5ff"/>
