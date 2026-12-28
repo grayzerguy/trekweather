@@ -254,7 +254,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
           else { leg = { coords: r.coords, lengthM: r.lengthM, kind: mRoadsOnly ? 'road' : 'trail', asc: null, desc: null }; from = [sf.lat, sf.lon]; to = [st.lat, st.lon]; mMsg = ''; }
         } catch (e) {
           if (gen !== mGen) return;
-          mMsg = e instanceof RouterError ? e.message.replace('עבור לציור חופשי', 'עבור לקו אווירי') : 'חיפוש השבילים נכשל: ' + (e as Error).message;
+          mMsg = e instanceof RouterError ? (/עמוס או לא עונה/.test(e.message) ? 'שרת השבילים לא עונה כרגע (תקלה זמנית). נסה שוב בעוד דקה, או עבור לקו אווירי.' : e.message) : 'חיפוש השבילים נכשל: ' + (e as Error).message;
         }
         mBusy = false;
         if (!leg) return renderMeasure();
@@ -295,13 +295,13 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       if (mLegs.length > 1) chips.push(['קטע אחרון', dist(mLegs[mLegs.length - 1].lengthM)]);
       lines.push(h('div', { class: 'big' }, dist(total), mLegs.length > 1 ? h('span', { class: 'muted small' }, ` ${mLegs.length} קטעים`) : null));
       lines.push(h('div', { class: 'mchips' }, ...chips.map(([k, v]) => h('span', {}, h('i', {}, k), v))));
-      lines.push(h('div', { class: 'muted small' }, [...kinds].map((k) => names[k]).join(' + ') + paceNote));
+      if (!mMsg || mBusy) lines.push(h('div', { class: 'muted small' }, [...kinds].map((k) => names[k]).join(' + ') + paceNote));
     }
     if (mMsg) lines.push(h('div', { class: 'sub' + (mBusy ? ' muted' : ' warn') }, mMsg));
     set(measureBox, ...lines,
       fix && !suspect || n ? h('div', { class: 'row', style: 'gap:6px;margin-top:8px;flex-wrap:wrap' },
         fix && !suspect ? h('button', { class: 'small', disabled: mBusy, onclick: () => void addMeasure(fix!.lat, fix!.lon) }, icon('locate', 18), n ? 'עד המיקום שלי' : 'מהמיקום שלי') : null,
-        n ? h('button', { class: 'small', disabled: mBusy, onclick: () => { measure!.pop(); if (mLegs.length > measure!.length - 1) mLegs.pop(); mMsg = ''; drawMeasure(); renderMeasure(); } }, icon('undo', 18), 'בטל נקודה') : null,
+        n ? h('button', { class: 'small', disabled: mBusy, 'aria-label': 'בטל נקודה', onclick: () => { measure!.pop(); if (mLegs.length > measure!.length - 1) mLegs.pop(); mMsg = ''; drawMeasure(); renderMeasure(); } }, icon('undo', 18), 'בטל') : null,
         n ? h('button', { class: 'small', onclick: () => { measure = []; resetMeasure(); drawMeasure(); renderMeasure(); } }, 'נקה') : null) : null);
   }
   const summary = h('div', { class: 'nav-summary' });
