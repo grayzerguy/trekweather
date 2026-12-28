@@ -316,3 +316,13 @@ input[type=file]::file-selector-button { font: inherit; font-weight: 650; border
 .wxi-cloud, .wxi-fog { color: #6b7480; } .wxi-drizzle, .wxi-rain { color: #1e63d0; } .wxi-snow { color: #3a8fc4; } .wxi-storm { color: #7b2fa8; }
 :root[data-theme='dark'] .wxi-sun { color: #ffc24a; } :root[data-theme='dark'] .wxi-partly { color: #f0c060; } :root[data-theme='dark'] .wxi-moon, :root[data-theme='dark'] .wxi-partly-night { color: #b3b8ff; }
 :root[data-theme='dark'] .wxi-cloud, :root[data-theme='dark'] .wxi-fog { color: #b4bcc6; } :root[data-theme='dark'] .wxi-drizzle, :root[data-theme='dark'] .wxi-rain { color: #7fb4ff; } :root[data-theme='dark'] .wxi-snow { color: #9fd6f5; } :root[data-theme='dark'] .wxi-storm { color: #d49bf5; }
+
+/* חלונית מדידת המרחק */
+.seg { display: flex; gap: 3px; padding: 3px; margin: 8px 0; background: var(--bg); border-radius: 12px; }
+.seg button { flex: 1; min-height: 36px; padding: 4px 8px; border-radius: 10px; background: none; color: var(--muted); font-size: 0.9rem; font-weight: 650; }
+.seg button.on { background: var(--card); color: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+.nav-measure .big { font-size: 2rem; margin: 2px 0 6px; }
+.mchips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.mchips span { background: var(--bg); border-radius: 10px; padding: 4px 9px; font-weight: 650; font-size: 0.92rem; white-space: nowrap; }
+.mchips i { font-style: normal; font-weight: 400; color: var(--muted); font-size: 0.8rem; margin-inline-end: 5px; }
+.nav-measure .sub.warn { background: var(--l1bg); border-inline-start: 5px solid var(--l1); border-radius: 10px; padding: 6px 9px; margin-top: 6px; font-size: 0.9rem; color: var(--fg); font-weight: 400; }

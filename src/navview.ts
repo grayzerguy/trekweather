@@ -254,7 +254,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
           else { leg = { coords: r.coords, lengthM: r.lengthM, kind: mRoadsOnly ? 'road' : 'trail', asc: null, desc: null }; from = [sf.lat, sf.lon]; to = [st.lat, st.lon]; mMsg = ''; }
         } catch (e) {
           if (gen !== mGen) return;
-          mMsg = e instanceof RouterError ? e.message : 'חיפוש השבילים נכשל: ' + (e as Error).message;
+          mMsg = e instanceof RouterError ? e.message.replace('עבור לציור חופשי', 'עבור לקו אווירי') : 'חיפוש השבילים נכשל: ' + (e as Error).message;
         }
         mBusy = false;
         if (!leg) return renderMeasure();
@@ -273,34 +273,36 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     const n = measure.length;
     const total = mLegs.reduce((a, l) => a + l.lengthM, 0);
     const lines: (Node | string | null)[] = [];
-    const modeBtn = (m: 'walk' | 'air', label: string) => h('button', { class: 'small' + (mMode === m ? ' primary' : ''), 'aria-pressed': String(mMode === m), onclick: () => { mMode = m; mMsg = ''; renderMeasure(); } }, label);
-    lines.push(h('div', { class: 'row', style: 'gap:6px;margin-bottom:6px' }, modeBtn('walk', 'שבילים וכבישים'), modeBtn('air', 'קו אווירי')));
-    if (n === 0) lines.push(h('div', {}, 'גע במפה בנקודה הראשונה.'));
-    else if (n === 1 && !mBusy) lines.push(h('div', {}, 'גע במפה בנקודה הבאה.'));
+    const modeBtn = (m: 'walk' | 'air', label: string) => h('button', { class: mMode === m ? 'on' : '', 'aria-pressed': String(mMode === m), onclick: () => { mMode = m; mMsg = ''; renderMeasure(); } }, label);
+    lines.push(h('div', { class: 'panel-head' }, h('b', {}, 'מדידת מרחק'), h('button', { class: 'x', 'aria-label': 'סגור', onclick: () => closeMeasure() }, icon('close', 20))));
+    lines.push(h('div', { class: 'seg', role: 'group', 'aria-label': 'אופן המדידה' }, modeBtn('walk', 'שבילים וכבישים'), modeBtn('air', 'קו אווירי')));
+    if (n === 0) lines.push(h('div', { class: 'muted' }, 'גע במפה בנקודה הראשונה.'));
+    else if (n === 1 && !mBusy) lines.push(h('div', { class: 'muted' }, 'גע במפה בנקודה הבאה.'));
     if (mLegs.length) {
-      lines.push(h('div', { class: 'big' }, dist(total)));
       const kinds = new Set(mLegs.map((l) => l.kind));
       const names = { route: 'לאורך המסלול הטעון', trail: 'לאורך שבילים וכבישים מ-OpenStreetMap (לא מאומת)', road: 'לאורך כבישים בלבד, כי הנקודות רחוקות (OpenStreetMap, לא מאומת)', air: 'קו אווירי' };
-      const bits: string[] = [[...kinds].map((k) => names[k]).join(' + ')];
+      const chips: [string, string][] = [];
+      let paceNote = '';
       const known = mLegs.every((l) => l.asc != null && l.desc != null);
       if (known) {
         const asc = mLegs.reduce((a, l) => a + l.asc!, 0), desc = mLegs.reduce((a, l) => a + l.desc!, 0);
-        bits.push(`עלייה ${Math.round(asc)} מ׳, ירידה ${Math.round(desc)} מ׳`);
-        if (!kinds.has('air') && !kinds.has('road')) { const m = walkMinutes(total, asc); bits.push(`${m < 60 ? `כ-${m} דק׳` : `כ-${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} שעות`} הליכה (4 קמ"ש ועוד שעה לכל 600 מ׳ עלייה)`); }
+        chips.push(['עלייה', `${Math.round(asc)} מ׳`], ['ירידה', `${Math.round(desc)} מ׳`]);
+        if (!kinds.has('air') && !kinds.has('road')) { const m = walkMinutes(total, asc); chips.push(['הליכה', m < 60 ? `כ-${m} דק׳` : `כ-${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} שע׳`]); paceNote = ' · זמן לפי 4 קמ"ש ועוד שעה לכל 600 מ׳ עלייה'; }
       }
       const st = measureStats(measure);
-      if (!(kinds.size === 1 && kinds.has('air') && mLegs.length === 1)) bits.push(`בקו אווירי ${dist(st.directM)}`);
-      else bits.push(`כיוון ${compassName(st.lastBearing!)} (${Math.round(st.lastBearing!)}°)`);
-      if (mLegs.length > 1) bits.push(`${mLegs.length} קטעים, אחרון ${dist(mLegs[mLegs.length - 1].lengthM)}`);
-      lines.push(h('div', { class: 'sub' }, bits.join(' · ')));
+      if (!(kinds.size === 1 && kinds.has('air') && mLegs.length === 1)) chips.push(['קו אווירי', dist(st.directM)]);
+      else chips.push(['כיוון', `${compassName(st.lastBearing!)} ${Math.round(st.lastBearing!)}°`]);
+      if (mLegs.length > 1) chips.push(['קטע אחרון', dist(mLegs[mLegs.length - 1].lengthM)]);
+      lines.push(h('div', { class: 'big' }, dist(total), mLegs.length > 1 ? h('span', { class: 'muted small' }, ` ${mLegs.length} קטעים`) : null));
+      lines.push(h('div', { class: 'mchips' }, ...chips.map(([k, v]) => h('span', {}, h('i', {}, k), v))));
+      lines.push(h('div', { class: 'muted small' }, [...kinds].map((k) => names[k]).join(' + ') + paceNote));
     }
     if (mMsg) lines.push(h('div', { class: 'sub' + (mBusy ? ' muted' : ' warn') }, mMsg));
     set(measureBox, ...lines,
-      h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap' },
-        fix && !suspect ? h('button', { class: 'small', disabled: mBusy, onclick: () => void addMeasure(fix!.lat, fix!.lon) }, n ? 'עד המיקום שלי' : 'מהמיקום שלי') : null,
-        n ? h('button', { class: 'small', disabled: mBusy, onclick: () => { measure!.pop(); if (mLegs.length > measure!.length - 1) mLegs.pop(); mMsg = ''; drawMeasure(); renderMeasure(); } }, 'בטל נקודה') : null,
-        n ? h('button', { class: 'small', onclick: () => { measure = []; resetMeasure(); drawMeasure(); renderMeasure(); } }, 'נקה') : null,
-        h('button', { class: 'small', onclick: () => closeMeasure() }, 'סגור')));
+      fix && !suspect || n ? h('div', { class: 'row', style: 'gap:6px;margin-top:8px;flex-wrap:wrap' },
+        fix && !suspect ? h('button', { class: 'small', disabled: mBusy, onclick: () => void addMeasure(fix!.lat, fix!.lon) }, icon('locate', 18), n ? 'עד המיקום שלי' : 'מהמיקום שלי') : null,
+        n ? h('button', { class: 'small', disabled: mBusy, onclick: () => { measure!.pop(); if (mLegs.length > measure!.length - 1) mLegs.pop(); mMsg = ''; drawMeasure(); renderMeasure(); } }, icon('undo', 18), 'בטל נקודה') : null,
+        n ? h('button', { class: 'small', onclick: () => { measure = []; resetMeasure(); drawMeasure(); renderMeasure(); } }, 'נקה') : null) : null);
   }
   const summary = h('div', { class: 'nav-summary' });
   const details = h('div', { class: 'nav-details hidden' });
