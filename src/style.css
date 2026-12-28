@@ -293,3 +293,9 @@ svg.ic { flex: none; display: block; }
 .radar-tag { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); direction: rtl; z-index: 2; pointer-events: none; background: rgba(20,24,29,.82); color: #fff; font-size: 0.85rem; font-weight: 700; padding: 4px 12px; border-radius: 999px; white-space: nowrap; box-shadow: 0 1px 6px rgba(0,0,0,.3); font-variant-numeric: tabular-nums; }
 .radar-tag.warn { background: #b45309; }
 .nav .radar-tag { top: auto; bottom: calc(env(safe-area-inset-bottom) + 108px); }
+
+/* לשוניות מסך הטיול */
+.tabs { display: flex; gap: 4px; padding: 4px; margin: 0 0 12px; background: var(--card); border-radius: 16px; box-shadow: var(--shadow); position: sticky; top: 66px; z-index: 9; }
+.tab { flex: 1 1 auto; min-height: 44px; padding: 6px 8px; border-radius: 12px; background: none; color: var(--muted); font-size: 0.92rem; font-weight: 650; position: relative; white-space: nowrap; }
+.tab.on { background: var(--accent); color: var(--accent-fg); }
+.tab.alert::after { content: ''; position: absolute; top: 6px; inset-inline-end: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--l3); box-shadow: 0 0 0 2px var(--card); }

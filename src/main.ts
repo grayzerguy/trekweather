@@ -36,7 +36,7 @@ import { indexAtDistance } from './geo';
 import { snapshot } from './planning';
 import { fetchAir } from './airq';
 
-const VERSION = '1.3.4';
+const VERSION = '1.4.0';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -871,25 +871,8 @@ async function viewTrip(id: string) {
     ...LEVEL_NAMES.map((n, i) => h('span', {}, h('i', { style: `background:${LEVEL_COLORS[i]}` }), i === 0 ? 'בלי חריגה' : n)),
     h('span', {}, h('i', { style: `background:${MISSING_COLOR}` }), 'אין נתונים'));
 
-  set(app, 
-    topBar(trip.name, true),
-    h('a', { class: 'btn primary block', href: `#/nav/${trip.id}`, style: 'margin-bottom:12px' }, 'התחל ניווט'),
-    bannerBox, floodBox, israel ? alertsCard() : null, israel ? firingZoneCard() : null, msgBox,
-    shownWarnings.length ? h('div', { class: 'note' }, ...shownWarnings.map((w) => h('div', {}, w))) : null,
-    mapNote, mapEl, legend, togglesBox, radarCtl.el,
-    gpsBox,
-    statsBox,
-    h('div', { class: 'card' }, h('h2', {}, 'פרופיל גובה'), canvas, d.hasEle ? effortLegend() : null, readout),
-    planBox,
-    refreshBtn, progress,
-    h('div', { style: 'height:12px' }),
-    planningBox,
-    h('div', { style: 'height:12px' }),
-    shareBox,
-    h('div', { style: 'height:12px' }),
-    offBox,
-    forecastBox, sourceBox,
-    h('div', { class: 'row', style: 'margin-bottom:12px' },
+  // לשוניות: המסך מחולק לארבעה חלקים במקום גלילה ארוכה אחת. הסיכום ואזהרת הגשם באגן נשארים מעל, גלויים תמיד.
+  const manageRow = h('div', { class: 'row', style: 'margin-bottom:12px' },
       h('button', { class: 'grow', onclick: async () => {
         const name = prompt('שם הטיול:', trip.name)?.trim();
         if (!name) return;
@@ -916,13 +899,52 @@ async function viewTrip(id: string) {
         await removeTripData(trip.id);
         await deleteTrip(trip.id);
         location.hash = '#/trips';
-      } }, 'מחק טיול')),
+      } }, 'מחק טיול'));
+  const panes: { id: string; label: string; el: HTMLElement }[] = [
+    { id: 'route', label: 'מסלול', el: h('div', { class: 'tabpane' },
+      mapNote, mapEl, legend, togglesBox, radarCtl.el, statsBox,
+      h('div', { class: 'card' }, h('h2', {}, 'פרופיל גובה'), canvas, d.hasEle ? effortLegend() : null, readout),
+      gpsBox, manageRow) },
+    { id: 'wx', label: 'תחזית', el: h('div', { class: 'tabpane' },
+      israel ? alertsCard() : null, israel ? firingZoneCard() : null,
+      shownWarnings.length ? h('div', { class: 'note' }, ...shownWarnings.map((w) => h('div', {}, w))) : null,
+      planBox, refreshBtn, progress, h('div', { style: 'height:12px' }), forecastBox, sourceBox) },
+    { id: 'plan', label: 'תכנון', el: h('div', { class: 'tabpane' }, planningBox) },
+    { id: 'share', label: 'שיתוף ואופליין', el: h('div', { class: 'tabpane' }, shareBox, h('div', { style: 'height:12px' }), offBox) },
+  ];
+  const tabBtns = panes.map((pn) => h('button', { class: 'tab', role: 'tab', id: `tab-${pn.id}`, 'aria-controls': `pane-${pn.id}`, onclick: () => showTab(pn.id) }, pn.label));
+  panes.forEach((pn) => { pn.el.id = `pane-${pn.id}`; pn.el.setAttribute('role', 'tabpanel'); pn.el.setAttribute('aria-labelledby', `tab-${pn.id}`); });
+  function showTab(id: string) {
+    if (!panes.some((pn) => pn.id === id)) id = 'route';
+    sessionStorage.setItem('tw-trip-tab', id);
+    panes.forEach((pn, n) => {
+      const on = pn.id === id;
+      pn.el.classList.toggle('hidden', !on);
+      tabBtns[n].classList.toggle('on', on);
+      tabBtns[n].setAttribute('aria-selected', String(on));
+    });
+    // המפה ופרופיל הגובה מודדים את עצמם רק כשהם גלויים
+    requestAnimationFrame(() => dispatchEvent(new Event('resize')));
+  }
+  // נקודה על לשונית התחזית כשיש בה אזהרה או תקלה, כדי שלא תוסתר מאחורי לשונית סגורה
+  const wxPane = panes[1].el, wxTab = tabBtns[1];
+  const markWx = () => wxTab.classList.toggle('alert', !!wxPane.querySelector('.err, .lv2, .lv3, [role=alert]'));
+  new MutationObserver(markWx).observe(wxPane, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+
+  set(app,
+    topBar(trip.name, true),
+    h('a', { class: 'btn primary block', href: `#/nav/${trip.id}`, style: 'margin-bottom:12px' }, 'התחל ניווט'),
+    bannerBox, floodBox, msgBox,
+    h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'חלקי מסך הטיול' }, ...tabBtns),
+    ...panes.map((pn) => pn.el),
     credits(),
   );
   renderAll();
   renderToggles();
   renderOffline();
   renderGps();
+  showTab(sessionStorage.getItem('tw-trip-tab') ?? 'route');
+  markWx();
   hasFlowGrid(regionBaseUrl()).then((v) => { flowSaved = v; if (alive) renderOffline(); }).catch(() => {});
   appShellInfo().then((info) => { shell = info; if (alive) renderOffline(); });
   navigator.storage?.persisted?.().then((v) => { persisted = v; if (alive) renderOffline(); }).catch(() => {});
