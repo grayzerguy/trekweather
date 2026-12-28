@@ -39,7 +39,7 @@ export interface Settings {
   /** שכבות המפה המוצגות */
   layers: { hillshade: boolean; contours: boolean; trails: boolean; slope?: boolean; snow?: boolean };
   /** ניווט: סף ההתראה על ירידה מהמסלול (מ'), צליל, מסך דלוק, הפעלת מיקום בפתיחה, וסיבוב המפה לכיוון ההליכה */
-  nav: { offRouteM: number; sound: boolean; keepAwake: boolean; autoGps: boolean; headingUp: boolean; dark?: boolean };
+  nav: { offRouteM: number; sound: boolean; keepAwake: boolean; autoGps: boolean; headingUp: boolean; dark?: boolean; /** מכפיל לעובי קו המסלול במפת הניווט: 0.4 עד 2 */ routeWidth?: number };
   thresholds: Thresholds;
 }
 
@@ -139,6 +139,8 @@ export const THRESHOLD_INFO: { key: keyof Thresholds; label: string; unit: strin
   },
 ];
 
+export const clampRouteWidth = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(2, Math.max(0.4, Math.round(v * 10) / 10)) : 1);
+
 export function mergeSettings(saved: Partial<Settings> | null | undefined): Settings {
   const s = structuredClone(DEFAULT_SETTINGS);
   if (!saved) return s;
@@ -147,6 +149,7 @@ export function mergeSettings(saved: Partial<Settings> | null | undefined): Sett
   s.layers = { ...DEFAULT_SETTINGS.layers, ...(saved.layers ?? {}) };
   s.nav = { ...DEFAULT_SETTINGS.nav, ...(saved.nav ?? {}) };
   if (![30, 50, 100, 200].includes(s.nav.offRouteM)) s.nav.offRouteM = DEFAULT_SETTINGS.nav.offRouteM;
+  s.nav.routeWidth = clampRouteWidth(s.nav.routeWidth);
   if (!Array.isArray(s.models) || s.models.length === 0) s.models = DEFAULT_SETTINGS.models.slice();
   return s;
 }

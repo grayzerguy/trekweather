@@ -1,4 +1,5 @@
 /** מסך הניווט: מפה במסך מלא, מיקום וכיוון, התראת ירידה מהמסלול, הקלטה, ולוח תחתון עם התקדמות ומזג אוויר */
+import { clampRouteWidth } from './settings';
 import { icon } from './icons';
 import { searchButton } from './searchui';
 import { radarControl } from './radarui';
@@ -57,6 +58,14 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   const a: Assessment | null = trip?.forecast && d ? assess(trip.forecast, d.arriveAt, settings.thresholds, trip.tz) : null;
   const tz = trip?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const save = () => void ctx.saveSettings(settings).catch(() => {});
+  // עובי קו המסלול: המחוון נבנה פעם אחת, כדי שגרירה לא תיקטע כשהלוח מתרענן
+  const widthOut = h('b', {}, '');
+  const showWidth = () => { widthOut.textContent = `${Math.round(clampRouteWidth(settings.nav.routeWidth) * 100)}%`; };
+  const widthRange = h('input', { type: 'range', min: '0.4', max: '2', step: '0.1', value: String(clampRouteWidth(settings.nav.routeWidth)), 'aria-label': 'עובי קו המסלול במפה',
+    oninput: (e: Event) => { settings.nav.routeWidth = clampRouteWidth(Number((e.target as HTMLInputElement).value)); map?.setRouteWidth(settings.nav.routeWidth); showWidth(); },
+    onchange: () => save() }) as HTMLInputElement;
+  const widthCtl = h('div', { class: 'range-row' }, h('span', {}, 'עובי קו המסלול ', widthOut), widthRange);
+  showWidth();
 
   let map: RouteMap | null = null;
   let disposed = false;
@@ -738,6 +747,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       radarCtl.el,
       h('div', { class: 'toggles' },
         trip ? h('label', {}, 'התראת ירידה מהמסלול מעל ', thr) : null,
+        trip ? widthCtl : null,
         toggle('מפה כהה (פחות סנוור, חוסך סוללה במסך OLED)', !!settings.nav.dark, (v) => { settings.nav.dark = v; map?.setDark(v); save(); }),
         toggle('צליל התראה', settings.nav.sound, (v) => { settings.nav.sound = v; if (v) unlockAudio(); save(); }),
         wakeState === 'unsupported' ? null : toggle('השאר מסך דלוק', settings.nav.keepAwake, (v) => { settings.nav.keepAwake = v; save(); if (v) void acquireWake(); else releaseWake(); })),
@@ -786,6 +796,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   if (disposed) { map?.destroy(); return () => {}; }
   map?.onClick(onMapClick);
   map?.setDark(!!settings.nav.dark);
+  map?.setRouteWidth(clampRouteWidth(settings.nav.routeWidth));
   // נקודות עניין: נגיעה פותחת כרטיס נקודה; לחיצה ארוכה על המפה פותחת כרטיס למקום שנלחץ. לא בזמן מדידה, תחזית לנקודה או סימון ידני.
   let myPts: MyPoint[] = await listMyPoints();
   map?.setMyPoints(myPts);

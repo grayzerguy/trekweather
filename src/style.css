@@ -333,3 +333,7 @@ input[type=file]::file-selector-button { font: inherit; font-weight: 650; border
 svg.qr { display: block; width: min(260px, 80%); height: auto; margin: 10px auto; border-radius: 10px; }
 ol.steps { margin: 0 0 8px; padding-inline-start: 22px; font-size: 0.95rem; }
 ol.steps li { margin-bottom: 4px; }
+
+/* מחוון בתוך רשימת מתגים */
+.range-row { flex: 1 1 100%; display: flex; flex-direction: column; gap: 4px; padding: 4px 2px; }
+.range-row input[type=range] { width: 100%; min-height: 32px; padding: 0; accent-color: var(--accent); direction: ltr; }

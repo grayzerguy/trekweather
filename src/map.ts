@@ -135,6 +135,8 @@ export interface RouteMap {
   setLayers(layers: Layers): void;
   /** מפה כהה: מפת הבסיס מתהפכת, שכבות המידע (רדאר, שלג, שיפועים, המסלול) נשארות בצבעיהן */
   setDark(on: boolean): void;
+  /** עובי קו המסלול, כמכפיל של ברירת המחדל */
+  setRouteWidth(scale: number): void;
   setTrails(trails: Trails | null): void;
   setPosition(pos: Position | null, follow?: boolean): void;
   /** חץ כיוון על נקודת המיקום, במעלות מהצפון. null מסתיר אותו. */
@@ -421,6 +423,7 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
 
   let loaded = false;
   let dark = false;
+  let routeScale = 1;
   let darkApplied = false;
   const lightPaint = new Map<string, unknown>(); // "שכבה|מאפיין" -> הערך המקורי
   function applyDark() {
@@ -608,6 +611,7 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
       map.addLayer({ id: 'route-case', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 9 } });
       map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': 5 } });
     }
+    if (routeScale !== 1) applyRouteWidth();
     map.addLayer({
       id: 'samples', type: 'circle', source: 'samples',
       paint: { 'circle-radius': opts.nav ? ['case', ['==', ['get', 'peak'], 1], 6, 3.5] : ['case', ['==', ['get', 'peak'], 1], 8, 5], 'circle-color': color, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 },
@@ -676,6 +680,12 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     if (import.meta.env.DEV) console.warn('map error', (e as any)?.error?.message ?? e);
   });
 
+  function applyRouteWidth() {
+    const k = routeScale;
+    if (!map.getLayer('route-line')) return;
+    if (opts.nav) map.setPaintProperty('route-line', 'line-width', ['interpolate', ['linear'], ['zoom'], 10, 9 * k, 14, 16 * k, 17, 26 * k]);
+    else { map.setPaintProperty('route-line', 'line-width', 5 * k); if (map.getLayer('route-case')) map.setPaintProperty('route-case', 'line-width', 5 * k + 4); }
+  }
   return {
     setRisk(points) {
       pending = points;
@@ -693,6 +703,10 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     setDark(on) {
       dark = on;
       if (loaded) applyDark();
+    },
+    setRouteWidth(scale) {
+      routeScale = scale;
+      if (loaded) applyRouteWidth();
     },
     setTrails(t) {
       trails = t;
