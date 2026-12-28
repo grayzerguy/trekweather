@@ -11,7 +11,7 @@ export interface SearchTarget { lat: number; lon: number; name: string }
 /** center מחזיר [lat, lon] כמו RouteMap.center() */
 export function searchButton(center: () => [number, number] | null, onPick: (t: SearchTarget) => void): HTMLElement {
   let panel: HTMLElement | null = null;
-  const close = () => { panel?.remove(); panel = null; };
+  const close = () => { panel?.remove(); panel = null; removeEventListener('hashchange', close); };
   const open = () => {
     if (panel) return;
     let idx: PlaceIndex | null = null;
@@ -38,6 +38,7 @@ export function searchButton(center: () => [number, number] | null, onPick: (t: 
       set(list, rows);
     };
     input.addEventListener('input', render);
+    addEventListener('hashchange', close);
     panel = h('div', { class: 'search-panel', role: 'dialog', 'aria-label': 'חיפוש מקום' },
       h('div', { class: 'search-head' }, input, h('button', { class: 'btn', onclick: close }, 'סגור')),
       status, list);

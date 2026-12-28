@@ -36,7 +36,7 @@ import { indexAtDistance } from './geo';
 import { snapshot } from './planning';
 import { fetchAir } from './airq';
 
-const VERSION = '1.3.3';
+const VERSION = '1.3.4';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -1173,7 +1173,7 @@ async function viewSettings() {
         h('button', { class: 'grow', onclick: async () => download(`trekweather-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await exportBackup(settings))) }, 'ייצוא גיבוי'),
         h('button', { class: 'grow', onclick: () => importInput.click() }, 'ייבוא גיבוי'), importInput)),
     h('div', { class: 'card' }, h('h2', {}, 'פרטיות'),
-      h('p', {}, 'אין שרת ואין חשבון. המסלולים נשמרים בטלפון בלבד. כדי לקבל תחזית נשלחות קואורדינטות של נקודות לאורך המסלול ל-Open-Meteo, והמפה מבקשת אריחים של אזור המסלול מ-OpenFreeMap ומ-Mapterhorn (תבליט). סימון השבילים מבקש מ-Overpass API את השבילים במלבן שסביב המסלול. לשרתי המפות נשלחת גם כתובת האפליקציה, כדי לזהות אותה כנדרש בתנאי השימוש שלהם. המיקום שלך מ-GPS נשאר בטלפון. אין דרך לקבל תחזית או מפה בלי הבקשות האלה.')),
+      h('p', { class: 'muted' }, 'אין שרת ואין חשבון. המסלולים נשמרים בטלפון בלבד. כדי לקבל תחזית נשלחות קואורדינטות של נקודות לאורך המסלול ל-Open-Meteo, והמפה מבקשת אריחים של אזור המסלול מ-OpenFreeMap ומ-Mapterhorn (תבליט). סימון השבילים מבקש מ-Overpass API את השבילים במלבן שסביב המסלול. לשרתי המפות נשלחת גם כתובת האפליקציה, כדי לזהות אותה כנדרש בתנאי השימוש שלהם. המיקום שלך מ-GPS נשאר בטלפון. אין דרך לקבל תחזית או מפה בלי הבקשות האלה.')),
     credits(),
   );
 }
