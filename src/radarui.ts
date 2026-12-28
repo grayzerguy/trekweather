@@ -1,4 +1,5 @@
 /** בקר רדאר גשם ועננים: הפעלה, שעת הצילום, הנפשה, כיוון הרוח, כיסוי ומקור */
+import { icon } from './icons';
 import { h, set } from './dom';
 import { CLOUD_MAXZOOM, CLOUD_STALE_MS, cloudUrl, coverageUrl, dirName, loadRadar, parseWind, probeUrl, PROVIDERS, RADAR_STALE_MS, RadarError, rainFraction, tileUrl, windUrl, type Frame, type ProviderId, type RadarData, type SteeringWind } from './radar';
 import { windyUrl } from './share';
@@ -128,7 +129,7 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
     return h('div', { class: 'wind-box' },
       wind.aloft ? one('רוח בגובה העננים (כ-3 ק"מ):', wind.aloft) : h('div', { class: 'muted small' }, 'אין נתון לרוח בגובה העננים בנקודה הזו.'),
       wind.surface ? one('רוח בקרקע:', wind.surface) : null,
-      h('div', { class: 'muted small' }, 'החץ מראה לאן הרוח נושבת כשהצפון למעלה במפה. עננים וגשם נעים בערך עם הרוח שבגובהם, לא עם הרוח בקרקע; זו הערכה, ועננים בגבהים אחרים נעים אחרת. מקור: Open-Meteo, במרכז המפה. ',
+      h('div', { class: 'muted small' }, 'החץ מראה לאן הרוח נושבת בגובה העננים, כשהצפון למעלה. זו הערכה. מקור: Open-Meteo, במרכז המפה. ',
         c ? h('a', { href: windyUrl(c[0], c[1]), target: '_blank', rel: 'noopener' }, 'מפת רוחות מונפשת ב-Windy.com') : null));
   }
 
@@ -158,7 +159,7 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
       onclick: () => { if (mode === m) return; stop(); mode = m; idx = lastIdx(); rain = null; apply(); render(); } }, label);
     set(el, head,
       h('div', { class: 'row', style: 'gap:8px' }, modeBtn('rain', 'גשם (רדאר)'), modeBtn('clouds', 'עננים (לוויין)'),
-        h('button', { class: 'small', disabled: fr.length < 2, onclick: () => { if (anim != null) { stop(); render(); } else play(); } }, anim != null ? '⏸ עצור' : '▶ הנפש')),
+        h('button', { class: 'small', disabled: fr.length < 2, onclick: () => { if (anim != null) { stop(); render(); } else play(); } }, anim != null ? [icon('pause', 18), 'עצור'] : [icon('play', 18), 'הנפש'])),
       data.clouds.length === 0 ? h('div', { class: 'muted small' }, `ל-${p.name} אין תמונות עננים.`) : null,
       f.nowcast
         ? h('div', { class: 'nav-wx lv1' }, h('b', {}, `תחזית ניסיונית ל-${clock(f.time, tz)}`), ` (${Math.round((f.time - last.time) / 60000)} דק' אחרי הצילום האחרון). זו הזזה מחושבת של תמונת הרדאר, לא מדידה.`)

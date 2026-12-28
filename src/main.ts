@@ -1,3 +1,4 @@
+import { icon } from './icons';
 import './style.css';
 import type { Trip } from './types';
 import { h, set, num, fmt, km, readFile, download } from './dom';
@@ -35,7 +36,7 @@ import { indexAtDistance } from './geo';
 import { snapshot } from './planning';
 import { fetchAir } from './airq';
 
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -61,9 +62,9 @@ function credits() {
 
 function topBar(title: string, back: boolean, backHref = '#/trips') {
   return h('div', { class: 'top' },
-    back ? h('a', { class: 'btn icon', href: backHref, 'aria-label': backHref === '#/' ? 'חזרה למפה' : 'חזרה לרשימת המסלולים' }, '→') : null,
+    back ? h('a', { class: 'btn icon', href: backHref, 'aria-label': backHref === '#/' ? 'חזרה למפה' : 'חזרה לרשימת המסלולים' }, icon('back')) : null,
     h('h1', {}, title),
-    h('a', { class: 'btn icon', href: '#/settings', 'aria-label': 'הגדרות' }, '⚙'),
+    h('a', { class: 'btn icon', href: '#/settings', 'aria-label': 'הגדרות' }, icon('settings')),
   );
 }
 
@@ -77,7 +78,7 @@ function installGuide() {
       h('li', {}, 'לחץ על כפתור השיתוף (ריבוע עם חץ למעלה) ובחר "הוסף למסך הבית".'),
       h('li', {}, 'פתח את TrekWeather מהסמל שנוסף למסך הבית.'),
       h('li', {}, 'טען את המסלולים ולחץ "הכן לאופליין" מתוך האפליקציה שבמסך הבית.')),
-    h('p', { class: 'muted small' }, 'ב-iOS האחסון של אפליקציה במסך הבית נפרד מזה של Safari. מסלולים ומפות שנשמרו בלשונית של Safari לא יופיעו באפליקציה המותקנת, ולהפך. אפשר להעביר מסלולים בעזרת ייצוא וייבוא גיבוי במסך ההגדרות.'));
+    h('p', { class: 'muted small' }, 'באייפון האחסון של האפליקציה המותקנת נפרד מזה של Safari. להעברת מסלולים: ייצוא וייבוא גיבוי בהגדרות.'));
 }
 
 async function appShellInfo(): Promise<{ ok: boolean; bytes: number; why: string }> {
@@ -144,11 +145,11 @@ async function viewHome() {
     topBar('המסלולים שלי', true, '#/'),
     msg,
     h('div', { class: 'tiles' },
-      h('a', { class: 'btn tile primary', href: '#/' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, '🧭'), 'מפה וניווט חופשי'),
-      h('button', { class: 'tile', onclick: () => fileInput.click() }, h('span', { class: 'ico', 'aria-hidden': 'true' }, '📂'), 'טען מסלול GPX'),
-      h('a', { class: 'btn tile', href: '#/plan' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, '✏️'), 'תכנן מסלול חדש על המפה'),
-      h('a', { class: 'btn tile', href: '#/maps' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, '🗺️'), 'מפות להורדה'),
-      h('a', { class: 'btn tile wide sos', href: '#/sos' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, '🆘'), 'כרטיס חירום')),
+      h('a', { class: 'btn tile primary', href: '#/' }, icon('compass', 30), 'מפה וניווט חופשי'),
+      h('button', { class: 'tile', onclick: () => fileInput.click() }, icon('upload', 30), 'טען מסלול GPX'),
+      h('a', { class: 'btn tile', href: '#/plan' }, icon('route', 30), 'תכנן מסלול חדש על המפה'),
+      h('a', { class: 'btn tile', href: '#/maps' }, icon('map', 30), 'מפות להורדה'),
+      h('a', { class: 'btn tile wide sos', href: '#/sos' }, icon('sos', 26), 'כרטיס חירום')),
     fileInput,
     h('h2', { class: 'section' }, 'הטיולים שלי'),
     trips.length === 0 ? h('p', { class: 'muted' }, 'עדיין לא נטען מסלול.') : null,
@@ -170,7 +171,7 @@ async function viewHome() {
       const closed = new Set<string>(JSON.parse(localStorage.getItem('tw-folders-closed') || '[]'));
       return groups.map((g) => {
         const det = h('details', { class: 'folder' },
-          h('summary', {}, h('span', {}, g.folder ? `📁 ${g.folder}` : 'בלי תיקייה'), h('span', { class: 'muted' }, ` (${g.items.length})`)),
+          h('summary', {}, h('span', { class: 'withic' }, g.folder ? [icon('folder', 20), g.folder] : 'בלי תיקייה'), h('span', { class: 'muted' }, ` (${g.items.length})`)),
           ...g.items.map(card),
           g.folder ? h('div', { class: 'row', style: 'margin-bottom:10px' },
             h('button', { class: 'grow', onclick: async () => {
@@ -393,7 +394,7 @@ async function viewTrip(id: string) {
         const run = f.modelRuns[m];
         return h('p', {}, `${modelLabel(m)} (${m}): `, run ? `ריצת המודל מ-${fmtDayTime(run * 1000, trip.tz)}, ${fmtAge(f.fetchedAt - run * 1000).replace('לפני ', '')} לפני המשיכה.` : 'זמן ריצת המודל לא התקבל.');
       }),
-      h('p', { class: 'muted' }, 'הטמפרטורה מותאמת לגובה הנקודה במסלול. הרוח בגובה 10 מ׳ מעל פני השטח של המודל, שבהרים חלק יותר מהשטח האמיתי; ברכסים ובפסגות הרוח בפועל חזקה יותר.'),
+      h('p', { class: 'muted' }, 'הטמפרטורה מותאמת לגובה הנקודה. ברכסים ובפסגות הרוח בפועל חזקה מהתחזית.'),
     );
   }
 
@@ -411,11 +412,11 @@ async function viewTrip(id: string) {
     const addBreak = (kmV: number | '', minV: number | '') => breaksBox.append(h('div', { class: 'list-item' },
       h('input', { type: 'number', inputmode: 'decimal', min: '0', step: '0.1', placeholder: 'בק"מ', value: kmV, 'aria-label': 'הפסקה בק"מ' }),
       h('input', { type: 'number', inputmode: 'numeric', min: '1', step: '1', placeholder: 'דקות', value: minV, 'aria-label': 'משך ההפסקה בדקות' }),
-      h('button', { class: 'icon', 'aria-label': 'הסר הפסקה', onclick: (e: Event) => (e.currentTarget as HTMLElement).parentElement!.remove() }, '✕')));
+      h('button', { class: 'icon', 'aria-label': 'הסר הפסקה', onclick: (e: Event) => (e.currentTarget as HTMLElement).parentElement!.remove() }, icon('close', 20))));
     const addNight = (kmV: number | '', resume: string) => nightsBox.append(h('div', { class: 'list-item' },
       h('input', { type: 'number', inputmode: 'decimal', min: '0', step: '0.1', placeholder: 'בק"מ', value: kmV, 'aria-label': 'לינה בק"מ' }),
       h('input', { type: 'time', value: resume, 'aria-label': 'שעת יציאה למחרת' }),
-      h('button', { class: 'icon', 'aria-label': 'הסר לינה', onclick: (e: Event) => (e.currentTarget as HTMLElement).parentElement!.remove() }, '✕')));
+      h('button', { class: 'icon', 'aria-label': 'הסר לינה', onclick: (e: Event) => (e.currentTarget as HTMLElement).parentElement!.remove() }, icon('close', 20))));
     p.breaks.forEach((b) => addBreak(b.km, b.min));
     p.nights.forEach((n) => addNight(n.km, n.resume));
 
@@ -492,7 +493,7 @@ async function viewTrip(id: string) {
   function renderFlood() {
     const f = trip.flood ?? null;
     const kmRange = (r: { fromM: number; toM: number }) => (r.toM - r.fromM < 200 ? `ק"מ ${km(r.fromM)} (חציית נחל)` : `ק"מ \u2066${km(r.fromM)}–${km(r.toM)}\u2069`);
-    const links = h('p', { class: 'muted small' }, 'האגנים מחושבים ממודל גבהים ואינם מיפוי רשמי, והתחזית עלולה לפספס תא גשם מקומי. שיטפון יכול להגיע גם כשבמסלול עצמו יבש ושמיים בהירים. לפני הליכה בנחל בדוק את ',
+    const links = h('p', { class: 'muted small' }, 'האגנים מחושבים ואינם מיפוי רשמי, והתחזית עלולה לפספס גשם מקומי. שיטפון יכול להגיע גם כשבמסלול יבש. לפני הליכה בנחל בדוק את ',
       h('a', { href: 'https://ims.gov.il/he/warnings', target: '_blank', rel: 'noopener' }, 'אזהרות השירות המטאורולוגי'), ' ואת מוקד רשות הטבע והגנים ', h('a', { href: 'tel:*3639' }, '*3639'), '.');
     if (floodError) {
       set(floodBox, h('div', { class: 'card' }, h('h2', {}, 'גשם במעלה האגן'),
@@ -693,7 +694,7 @@ async function viewTrip(id: string) {
     const total = shell.bytes + tripBytes + (pack ? packBytes(pack) : 0) + (trails ? JSON.stringify(trails).length : 0);
     set(offBox,
       h('h2', {}, 'אופליין'),
-      h('p', { class: 'muted' }, 'שומר בטלפון את כל מה שצריך כדי לפתוח את המסלול בלי רשת. ההורדה נעשית רק בלחיצה שלך, וצריך להשאיר את המסך פתוח עד שהיא מסתיימת.'),
+      h('p', { class: 'muted' }, 'שומר בטלפון את מה שצריך כדי לפתוח את המסלול בלי רשת. השאר את המסך פתוח עד סוף ההורדה.'),
       h('ul', { class: 'check' },
         row(shell.ok ? 'ok' : 'fail', 'האפליקציה', shell.ok ? fmtBytes(shell.bytes) : shell.why),
         row('ok', 'המסלול', `${fmt(trip.lat.length)} נקודות, נשמר בטלפון בלבד`),
@@ -857,7 +858,7 @@ async function viewTrip(id: string) {
         on ? h('button', { class: 'grow', onclick: () => { stopGps(); renderGps(); } }, 'הפסק מיקום')
           : h('button', { class: 'primary grow', onclick: startGps }, 'הצג את המיקום שלי'),
         on && fix ? h('button', { onclick: () => map?.setPosition({ lat: fix!.lat0, lon: fix!.lon0, accuracyM: fix!.accuracyM, onRoute: fix!.offM > 15 ? { lat: fix!.lat, lon: fix!.lon } : null }, true) }, 'מרכז במפה') : null),
-      h('p', { class: 'muted small', style: 'margin-top:8px' }, 'המיקום מתעדכן רק כשהאפליקציה פתוחה והמסך דלוק. אין מעקב ברקע או כשהמסך כבוי, והמיקום אינו נשלח לשום מקום. GPS פעיל מרוקן סוללה, לכן כדאי להפסיק אותו כשאין בו צורך.'),
+      h('p', { class: 'muted small', style: 'margin-top:8px' }, 'המיקום מתעדכן רק כשהאפליקציה פתוחה והמסך דלוק, ואינו נשלח לשום מקום.'),
     );
   }
 
@@ -904,7 +905,7 @@ async function viewTrip(id: string) {
         trip.folder = cleanFolder(ans) || undefined;
         await putTrip(trip);
         route();
-      } }, trip.folder ? `📁 ${trip.folder}` : 'העבר לתיקייה'),
+      } }, trip.folder ? [icon('folder', 20), trip.folder] : 'העבר לתיקייה'),
       h('button', { class: 'grow', onclick: async () => {
         if (!confirm('להפוך את כיוון המסלול? נקודת הסיום תהפוך להתחלה. התחזית השמורה תימחק, וצריך יהיה ללחוץ "עדכן תחזית" מחדש.')) return;
         await putTrip(reverseTrip(trip));
@@ -982,7 +983,7 @@ async function viewMaps() {
     const date = (iso: string) => new Date(iso).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: 'numeric' });
     set(regionBox,
       h('h2', {}, 'מפת ישראל'),
-      h('p', { class: 'muted' }, 'מפת טיולים של כל הארץ בקובץ אחד: כל השבילים ודרכי העפר, שבילים מסומנים בצבעי הסימון, מעיינות, חניונים ופסגות. אחרי ההורדה היא זמינה בלי רשת לכל מסלול.'),
+      h('p', { class: 'muted' }, 'כל הארץ בקובץ אחד: שבילים, דרכי עפר, סימון שבילים, מעיינות, חניונים ופסגות. זמינה בלי רשת.'),
       h('p', {},
         done ? `בטלפון · ${fmtBytes(total)} · נבנתה ב-${date(regionState!.builtAt)}` + (newer ? ` · יש גרסה חדשה מ-${date(manifest!.builtAt)}` : '')
           : partial ? `ירדו ${fmtBytes(regionBytesDone(regionState))} מתוך ${fmtBytes(total)}`
@@ -1000,7 +1001,7 @@ async function viewMaps() {
           renderRegion();
         } }, 'מחק') : null),
       bar, barText,
-      h('p', { class: 'muted small', style: 'margin-top:8px' }, 'הנתונים מ-OpenStreetMap (ODbL) ואינם מאומתים; שביל שחסר שם יחסר גם כאן. הקובץ נבנה מחדש פעם בחודש. תבליט וקווי גובה אינם חלק מהקובץ ונשמרים לכל מסלול ב"הכן לאופליין". ההורדה גדולה, ועדיף לבצע אותה ב-Wi-Fi.'),
+      h('p', { class: 'muted small', style: 'margin-top:8px' }, 'הנתונים מ-OpenStreetMap (ODbL) ואינם מאומתים. הקובץ מתעדכן פעם בחודש. תבליט וקווי גובה נשמרים לכל מסלול ב"הכן לאופליין". עדיף להוריד ב-Wi-Fi.'),
     );
   };
   const runRegion = async () => {
@@ -1052,7 +1053,7 @@ async function viewMaps() {
     regionBox,
     extra?.el ?? null,
     h('h2', {}, 'מפות לפי מסלול'),
-    h('p', { class: 'muted' }, 'מחוץ לישראל, ולתבליט וקווי גובה, המפה נשמרת לכל מסלול בנפרד מתוך מסך המסלול ("הכן לאופליין"). כאן אפשר לפתוח, לשנות שם ולמחוק.'),
+    h('p', { class: 'muted' }, 'מפות שנשמרו לכל מסלול ב"הכן לאופליין", כולל תבליט וקווי גובה. כאן אפשר לפתוח, לשנות שם ולמחוק.'),
     packs.length === 0 ? h('p', {}, 'עדיין לא נשמרה מפה למסלול.') : null,
     ...packs.map((p) => {
       const t = packTotals(p);
@@ -1161,13 +1162,13 @@ async function viewSettings() {
         h('label', {}, h('span', {}, 'טווח, ימים'), conf.lowConfDays),
         h('label', {}, h('span', {}, 'פער טמפ׳, °C'), conf.spreadTemp),
         h('label', {}, h('span', {}, 'פער משבים, קמ"ש'), conf.spreadGust)),
-      h('p', { class: 'muted small' }, 'ספים שנקבעו באפליקציה ואינם תקן. מעל 5 ימים הדיוק של מודלים גלובליים יורד באופן ניכר, ופער גדול בין המודלים מעיד שהתחזית אינה יציבה.')),
+      h('p', { class: 'muted small' }, 'ספים של האפליקציה, לא תקן. מעל 5 ימים הדיוק יורד, ופער גדול בין המודלים מעיד שהתחזית אינה יציבה.')),
     h('div', { class: 'row' },
       h('button', { class: 'primary grow', onclick: save }, 'שמור הגדרות'),
       h('button', { onclick: async () => { settings = structuredClone(DEFAULT_SETTINGS); await saveSettings(settings); applyTheme(); viewSettings(); } }, 'אפס')),
     alertsSettingsCard(),
     h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', {}, 'גיבוי'),
-      h('p', { class: 'muted' }, 'הטיולים נשמרים רק בדפדפן של הטלפון הזה. iOS עלול למחוק אותם אם האפליקציה לא נפתחת זמן רב, לכן כדאי לייצא גיבוי. קובץ הגיבוי מכיל את המסלולים שלך.'),
+      h('p', { class: 'muted' }, 'הטיולים נשמרים רק בטלפון הזה, ו-iOS עלול למחוק אותם אם האפליקציה לא נפתחת זמן רב. כדאי לייצא גיבוי.'),
       h('div', { class: 'row' },
         h('button', { class: 'grow', onclick: async () => download(`trekweather-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await exportBackup(settings))) }, 'ייצוא גיבוי'),
         h('button', { class: 'grow', onclick: () => importInput.click() }, 'ייבוא גיבוי'), importInput)),

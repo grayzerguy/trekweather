@@ -48,7 +48,7 @@ export function regionsSection(base: string): { el: HTMLElement; dispose: () => 
     });
     set(el,
       h('h2', {}, 'מפות נוספות להורדה'),
-      h('p', { class: 'muted' }, 'מפת טיולים של מדינה או אזור שלם, לשימוש בלי רשת: שבילים, דרכי עפר, שבילים מסומנים וחיפוש מקומות. תבליט וקווי גובה נשמרים לכל מסלול בנפרד ("הכן לאופליין"). הנתונים מ-OpenStreetMap ואינם מאומתים.'),
+      h('p', { class: 'muted' }, 'מפת טיולים של מדינה או אזור, לשימוש בלי רשת: שבילים, דרכי עפר, סימון שבילים וחיפוש מקומות. הנתונים מ-OpenStreetMap ואינם מאומתים.'),
       catalogErr ? h('div', { class: 'note' }, catalogErr + ' מוצגות רק מפות שכבר בטלפון.') : null,
       !catalog && !catalogErr ? h('p', { class: 'muted' }, 'טוען את רשימת המפות…') : null,
       catalog && cards.length === 0 ? h('p', {}, 'אין כרגע מפות נוספות להורדה.') : null,

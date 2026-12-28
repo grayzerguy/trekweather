@@ -151,7 +151,7 @@ export function renderShare(box: HTMLElement, trip: Trip, d: Derived, a: Assessm
       fold(1, 'תוכנית טיול לאיש קשר',
         h('div', { class: 'toggles' }, h('label', {}, 'להזעיק עזרה אם לא יצרתי קשר ', sel, ' אחרי הסיום'), check('מיקום התחלה וסיום', () => planCoords, (v) => { planCoords = v; })),
         planArea,
-        h('p', { class: 'muted small' }, `אפשר לערוך את הטקסט לפני השליחה. מספר החירום (${em.numbers[0].n}) נלקח מהטבלה שבכרטיס החירום${em.known ? '' : '; המדינה לא זוהתה, ולכן מוצג 112'}. האפליקציה לא תזעיק עזרה בעצמה ולא תזכיר לאיש הקשר.`),
+        h('p', { class: 'muted small' }, `אפשר לערוך את הטקסט לפני השליחה. מספר החירום (${em.numbers[0].n}) מכרטיס החירום${em.known ? '' : '; המדינה לא זוהתה, ולכן מוצג 112'}. האפליקציה לא תזעיק עזרה בעצמה ולא תזכיר לאיש הקשר.`),
         actions(() => planArea.value, true)),
       (() => {
         const l = driveLinks(s.start[0], s.start[1]);
@@ -160,7 +160,7 @@ export function renderShare(box: HTMLElement, trip: Trip, d: Derived, a: Assessm
         return fold(2, 'הגעה לנקודת ההתחלה ושליחה למשתתפים',
           h('p', {}, 'ניווט ברכב לתחילת המסלול:'),
           h('div', { class: 'row', style: 'flex-wrap:wrap;gap:8px' }, go(l.waze, 'Waze'), go(l.google, 'Google Maps'), go(l.apple, 'מפות של Apple')),
-          h('p', { class: 'muted small' }, 'לחיצה פותחת את אפליקציית הניווט ושולחת אליה את נקודת ההתחלה בלבד. הנקודה היא תחילת המסלול עצמו: ייתכן שהחניה או סוף הכביש במרחק ממנה, אז בדוק במפה לפני שיוצאים.'),
+          h('p', { class: 'muted small' }, 'נשלחת נקודת תחילת המסלול בלבד. ייתכן שהחניה במרחק ממנה, אז בדוק במפה לפני שיוצאים.'),
           h('p', { style: 'margin-top:10px' }, 'הודעה למשתתפים:'),
           h('div', { class: 'toggles' }, check('שעת היציאה למסלול', () => startTime, (v) => { startTime = v; })),
           h('pre', { class: 'share-pre' }, txt),
@@ -188,7 +188,7 @@ export function renderShare(box: HTMLElement, trip: Trip, d: Derived, a: Assessm
           h('li', {}, 'COROS: בתפריט השיתוף בוחרים COROS ולוחצים Save. המסלול נשמר בספריית המסלולים (Explore), ומשם מסנכרנים לשעון.'),
           h('li', {}, 'Garmin: בתפריט השיתוף בוחרים Connect, בוחרים סוג מסלול ושומרים, ואז שולחים לשעון מתוך Connect. אם Connect אינו מופיע בתפריט, אפשר לייבא את הקובץ באתר Garmin Connect: Training ← Courses ← Import.'),
           h('li', {}, 'אם אפליקציית השעון לא מופיעה: לחץ "הורד כקובץ", ופתח את הקובץ מאפליקציית "קבצים" עם כפתור השיתוף.')),
-        h('p', { class: 'muted small' }, `הקובץ כולל את קו המסלול${d.hasEle ? ', הגבהים' : ' (בלי גבהים)'} ונקודות הציון שסומנו, בלי תחזית. שם הקובץ באנגלית, כי חלק מהאפליקציות נכשלות בשמות בעברית. הקובץ נשלח רק לאפליקציה שתבחר.`)),
+        h('p', { class: 'muted small' }, `הקובץ כולל את קו המסלול${d.hasEle ? ', הגבהים' : ' (בלי גבהים)'} ונקודות הציון שסומנו, בלי תחזית. הוא נשלח רק לאפליקציה שתבחר.`)),
       status ? h('div', { class: 'note', role: 'status' }, status) : null,
       h('a', { class: 'btn block', href: '#/sos', style: 'margin-top:10px' }, 'כרטיס חירום'));
   }

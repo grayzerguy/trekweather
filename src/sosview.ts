@@ -1,4 +1,5 @@
 /** כרטיס חירום: קואורדינטות גדולות, העתקה, SMS ומספרי חירום. עובד בלי רשת. */
+import { icon } from './icons';
 import { h, set } from './dom';
 import { coords, emergencyFor, smsHref, sosText, type EmergencyInfo } from './share';
 import { routeTimeZone } from './route';
@@ -52,7 +53,7 @@ export function viewSos(app: HTMLElement): () => void {
         h('p', { class: 'muted small' }, 'האפליקציה אינה מזעיקה עזרה בעצמה ואינה משדרת את המיקום שלך.')));
   }
 
-  set(app, h('div', { class: 'top' }, h('a', { class: 'btn icon', href: '#/', 'aria-label': 'חזרה למפה' }, '→'), h('h1', {}, 'כרטיס חירום')), box);
+  set(app, h('div', { class: 'top' }, h('a', { class: 'btn icon', href: '#/', 'aria-label': 'חזרה למפה' }, icon('back')), h('h1', {}, 'כרטיס חירום')), box);
   render();
   if ('geolocation' in navigator) {
     watchId = navigator.geolocation.watchPosition(

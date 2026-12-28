@@ -1,4 +1,5 @@
 /** מסך הניווט: מפה במסך מלא, מיקום וכיוון, התראת ירידה מהמסלול, הקלטה, ולוח תחתון עם התקדמות ומזג אוויר */
+import { icon } from './icons';
 import { searchButton } from './searchui';
 import { radarControl } from './radarui';
 import { assess, type Assessment } from './assess';
@@ -122,7 +123,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   let wxOpen = false, wxBusy = false, wxErr = '', wxGen = 0;
   let wx: PointWx | null = null, wxLabel = '';
   const wxBox = h('div', { class: 'nav-measure nav-pointwx hidden', role: 'status' });
-  const wxBtn = h('button', { class: 'fab', 'aria-label': 'מזג אוויר בנקודה', onclick: () => { if (wxOpen) closeWx(); else openWx(); } }, '🌤');
+  const wxBtn = h('button', { class: 'fab', 'aria-label': 'מזג אוויר בנקודה', onclick: () => { if (wxOpen) closeWx(); else openWx(); } }, icon('weather', 26));
   function openWx() {
     if (measure) closeMeasure();
     wxOpen = true; picking = false; expanded = false; wx = null; wxErr = '';
@@ -183,7 +184,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
         h('button', { class: 'small', onclick: () => closeWx() }, 'סגור')));
   }
   const sampleEle = demSampler(fetchDemTile, 12);
-  const measureBtn = h('button', { class: 'fab', 'aria-label': 'מדידת מרחק על המפה', onclick: () => { if (measure) closeMeasure(); else openMeasure(); } }, '📏');
+  const measureBtn = h('button', { class: 'fab', 'aria-label': 'מדידת מרחק על המפה', onclick: () => { if (measure) closeMeasure(); else openMeasure(); } }, icon('ruler', 26));
   function drawMeasure() {
     const line = mLegs.flatMap((l) => l.coords);
     map?.setDraft(line, (measure ?? []).map(([la, lo]) => [lo, la] as [number, number]));
@@ -305,18 +306,18 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   const details = h('div', { class: 'nav-details hidden' });
   const canvas = h('canvas', { class: 'profile', role: 'img', 'aria-label': 'פרופיל גובה עם המיקום הנוכחי' });
   const handle = h('button', { class: 'nav-handle', 'aria-label': 'הרחב או כווץ את לוח הנתונים', 'aria-expanded': 'false', onclick: () => toggleSheet() }, h('span', {}));
-  const followBtn = h('button', { class: 'fab', 'aria-label': 'המיקום שלי', onclick: () => onFollow() }, '◎');
+  const followBtn = h('button', { class: 'fab', 'aria-label': 'המיקום שלי', onclick: () => onFollow() }, icon('locate', 26));
   const needle = h('span', { class: 'needle' }, h('i', {}), 'N');
   const compassBtn = h('button', { class: 'fab compass', 'aria-label': 'כיוון המפה', onclick: () => onCompass() }, needle);
-  const recBtn = h('button', { class: 'fab rec', 'aria-label': 'הקלטת מסלול', onclick: () => onRecord() }, '●');
+  const recBtn = h('button', { class: 'fab rec', 'aria-label': 'הקלטת מסלול', onclick: () => onRecord() }, icon('record', 26));
   const fitBtn = trip ? h('button', { class: 'fab', 'aria-label': 'הצג את כל המסלול', onclick: () => { follow = false; settings.nav.headingUp = false; map?.setBearing(0); map?.fitRoute(); renderFabs(); } }, '⤢') : null;
   const root = h('div', { class: 'nav' },
     mapEl,
     h('div', { class: 'nav-top' },
-      h('a', { class: 'btn icon', href: trip ? `#/trip/${trip.id}` : '#/trips', 'aria-label': trip ? 'חזרה לפרטי הטיול' : 'מסלולים ותפריט' }, trip ? '→' : '☰'),
+      h('a', { class: 'btn icon', href: trip ? `#/trip/${trip.id}` : '#/trips', 'aria-label': trip ? 'חזרה לפרטי הטיול' : 'מסלולים ותפריט' }, trip ? icon('back') : icon('menu')),
       h('div', { class: 'nav-title' }, trip ? trip.name : 'TrekWeather'),
       searchButton(() => map?.center() ?? null, (t) => { follow = false; renderFabs(); map?.showPlace(t); }),
-      trip ? null : h('a', { class: 'btn icon', href: '#/settings', 'aria-label': 'הגדרות' }, '⚙')),
+      trip ? null : h('a', { class: 'btn icon', href: '#/settings', 'aria-label': 'הגדרות' }, icon('settings'))),
     alertBox, noteBox, measureBox, wxBox,
     h('div', { class: 'nav-fabs' }, wxBtn, measureBtn, followBtn, compassBtn, fitBtn, recBtn),
     h('div', { class: 'nav-sheet' }, handle, summary, details),
@@ -432,7 +433,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     releaseWake();
   }
   const openWatch = () => { watchStartedAt = Date.now(); return navigator.geolocation.watchPosition(onPosition, (err) => {
-    gpsError = err.code === 1 ? 'אין הרשאת מיקום. אשר לאפליקציה גישה למיקום בהגדרות הטלפון ולחץ שוב על ◎.'
+    gpsError = err.code === 1 ? 'אין הרשאת מיקום. אשר לאפליקציה גישה למיקום בהגדרות הטלפון ולחץ שוב על כפתור המיקום.'
       : err.code === 3 ? 'לא התקבל מיקום בזמן. נסה במקום פתוח לשמיים.' : 'המיקום אינו זמין כרגע.';
     if (err.code === 1) stopGps();
     render();
@@ -593,14 +594,14 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     needle.style.transform = `rotate(${-mapBearing}deg)`;
     compassBtn.setAttribute('aria-label', settings.nav.headingUp ? 'המפה מסתובבת לכיוון ההליכה. לחץ להצפנה' : Math.abs(mapBearing) > 2 ? 'הצפן את המפה' : 'סובב את המפה לכיוון ההליכה');
     recBtn.classList.toggle('on', !!rec);
-    recBtn.textContent = rec ? '■' : '●';
+    recBtn.replaceChildren(icon(rec ? 'stop' : 'record', 26));
     recBtn.setAttribute('aria-label', rec ? 'עצור הקלטה' : 'הקלט מסלול');
   }
   function renderSummary() {
     const now = Date.now();
     const cells: Node[] = [];
     if (!fix) {
-      set(summary, h('div', { class: 'nav-hint' }, gpsError ? h('span', { class: 'bad' }, gpsError) : watchId != null ? 'מחפש מיקום…' : 'לחץ על ◎ כדי להציג את המיקום שלך.'));
+      set(summary, h('div', { class: 'nav-hint' }, gpsError ? h('span', { class: 'bad' }, gpsError) : watchId != null ? 'מחפש מיקום…' : 'לחץ על כפתור המיקום כדי להתחיל.'));
       return;
     }
     if (trip && d && near) {
@@ -691,9 +692,9 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     }
     if (rec) {
       const st = trackStats(rec);
-      parts.push(h('div', { class: 'nav-rec' }, h('b', {}, '● מקליט'), ` ${dist(st.distanceM)} · ${fmtDuration(st.elapsedMs)}`, st.ascentM != null ? ` · ↑${fmt(st.ascentM)} מ׳ (GPS)` : '',
+      parts.push(h('div', { class: 'nav-rec' }, h('b', { class: 'withic' }, icon('record', 16), 'מקליט'), ` ${dist(st.distanceM)} · ${fmtDuration(st.elapsedMs)}`, st.ascentM != null ? ` · ↑${fmt(st.ascentM)} מ׳ (GPS)` : '',
         h('div', { class: 'muted small' }, 'ההקלטה נעצרת כשהמסך כבוי או כשהאפליקציה ברקע, ואז נוצר בה קו ישר על פני הפער.'),
-        h('button', { class: 'block', style: 'margin-top:8px', disabled: rec.lat.length < 2, onclick: () => void onBacktrack() }, '↩ חזור על עקבותיי'),
+        h('button', { class: 'block', style: 'margin-top:8px', disabled: rec.lat.length < 2, onclick: () => void onBacktrack() }, icon('undo', 20), 'חזור על עקבותיי'),
         rec.lat.length < 2 ? h('div', { class: 'muted small' }, 'הכפתור ייפתח אחרי שיוקלטו כמה עשרות מטרים של הליכה.') : null,
         h('button', { class: 'danger', style: 'margin-top:8px', onclick: () => onRecord() }, 'עצור ושמור הקלטה')));
     } else if (savedTrack) {
@@ -704,7 +705,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
           h('button', { onclick: () => exportTrack(t) }, 'ייצא GPX'),
           h('button', { onclick: async () => { location.hash = `#/trip/${await trackToTrip(t, settings)}`; } }, 'שמור כמסלול'))));
     }
-    if (!rec) parts.push(h('button', { class: 'block', style: 'margin-bottom:10px', onclick: () => onRecord() }, '● הקלט את המסלול שאני הולך'));
+    if (!rec) parts.push(h('button', { class: 'block', style: 'margin-bottom:10px', onclick: () => onRecord() }, icon('record', 18), 'הקלט את המסלול שאני הולך'));
     if (!rec) parts.push(h('p', { class: 'muted small', style: 'margin-top:-4px' }, '"חזור על עקבותיי" מופיע כאן בזמן הקלטה: הוא מוביל אותך חזרה לאורך הדרך שהוקלטה.'));
     const toggle = (label: string, checked: boolean, on: (v: boolean) => void) => {
       const input = h('input', { type: 'checkbox' });
@@ -741,7 +742,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
         if (rec && recDirty) flushRec();
         await putTrip(reverseTrip(trip));
         if (ctx.reload) ctx.reload(); else location.reload();
-      } }, '⇄ הפוך כיוון המסלול') : null,
+      } }, icon('swap', 20), 'הפוך כיוון המסלול') : null,
       trip ? h('a', { class: 'btn block', href: `#/trip/${trip.id}` }, 'פרטי הטיול, תחזית מלאה ואופליין') : h('div', {}, h('a', { class: 'btn block', href: '#/plan', style: 'margin-bottom:8px' }, 'תכנן מסלול חדש על המפה'), h('a', { class: 'btn block', href: '#/trips' }, 'המסלולים שלי ומפות שמורות')),
     );
     set(details, ...parts);

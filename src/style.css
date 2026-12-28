@@ -104,7 +104,7 @@ details.card > summary { padding: 0; }
 .pill.strong { color: var(--fg); font-weight: 700; }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .tile { flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 14px; min-height: 96px; border-radius: 18px; background: var(--card); color: var(--fg); box-shadow: var(--shadow); text-align: start; font-weight: 700; line-height: 1.25; }
-.tile .ico { font-size: 1.6rem; line-height: 1; }
+
 .tile.primary { background: var(--accent); color: var(--accent-fg); }
 .tile.wide { grid-column: 1 / -1; flex-direction: row; justify-content: flex-start; align-items: center; min-height: 58px; }
 .tile.sos { background: var(--l3bg); color: var(--l3); box-shadow: none; }
@@ -278,3 +278,9 @@ details.folder > summary { font-weight: 800; font-size: 1.1rem; padding: 10px 4p
 .poi-photos img { width: 240px; height: 170px; object-fit: cover; border-radius: 10px; background: var(--line); display: block; }
 .poi-photos figcaption { font-size: 0.72rem; color: var(--muted); margin-top: 3px; overflow-wrap: anywhere; }
 .poi-article p { margin: 4px 0; }
+
+/* סמלים בקו */
+svg.ic { flex: none; display: block; }
+.withic { display: inline-flex; align-items: center; gap: 6px; }
+.nav-rec .withic svg { color: var(--l3); }
+.tile svg.ic { opacity: 0.9; }

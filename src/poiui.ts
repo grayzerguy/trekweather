@@ -1,4 +1,5 @@
 /** כרטיס נקודה: נפתח בנגיעה בנקודת עניין או בלחיצה ארוכה על המפה. פרטים, נקודה אישית, ותמונות ותיאור מוויקימדיה. */
+import { icon } from './icons';
 import { h, set } from './dom';
 import { deleteMyPoint, getMyPhoto, newPointId, saveMyPoint, shrinkPhoto, type MyPoint } from './mypoints';
 import { KIND_NAMES } from './places';
@@ -97,14 +98,14 @@ export function openPoiCard(t: PoiTarget, opt: PoiOptions) {
     const title = mine?.name || t.name || 'נקודה במפה';
     const links = driveLinks(t.lat, t.lon);
     set(body,
-      h('div', { class: 'poi-head' }, h('h2', {}, title), h('button', { class: 'btn', 'aria-label': 'סגור', onclick: close }, '✕')),
+      h('div', { class: 'poi-head' }, h('h2', {}, title), h('button', { class: 'btn', 'aria-label': 'סגור', onclick: close }, icon('close'))),
       h('div', { class: 'muted small' }, mine ? 'נקודה שלי' : t.kind ? KIND_NAMES[t.kind] ?? POI_KINDS[t.kind] ?? '' : '', ` · ${t.lat.toFixed(5)}, ${t.lon.toFixed(5)}`),
       mine?.note && !editing ? h('p', {}, mine.note) : null,
       myPhotoUrl && !editing ? h('img', { class: 'poi-myphoto', src: myPhotoUrl, alt: 'התמונה שלי של ' + title }) : null,
       msg ? h('div', { class: 'err', role: 'alert' }, msg) : null,
       editing ? editor() : h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin:8px 0' },
         opt.onWeather ? h('button', { onclick: () => { close(); opt.onWeather!(t.lat, t.lon); } }, '🌤 תחזית כאן') : null,
-        h('button', { onclick: () => { editing = true; render(); } }, mine ? 'ערוך' : '⭐ שמור כנקודה שלי'),
+        h('button', { onclick: () => { editing = true; render(); } }, mine ? 'ערוך' : [icon('star', 20), 'שמור כנקודה שלי']),
         mine ? h('button', { onclick: async () => { if (!confirm(`למחוק את הנקודה "${mine!.name}"?`)) return; opt.onChanged(await deleteMyPoint(mine!.id)); close(); } }, 'מחק') : null),
       !editing ? h('div', { class: 'muted small' }, 'נסיעה לכאן: ', h('a', { href: links.waze, target: '_blank', rel: 'noopener' }, 'Waze'), ' · ',
         h('a', { href: links.google, target: '_blank', rel: 'noopener' }, 'Google Maps'), ' · ', h('a', { href: links.apple, target: '_blank', rel: 'noopener' }, 'מפות Apple')) : null,

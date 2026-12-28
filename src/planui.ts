@@ -78,7 +78,7 @@ export function renderPlanning(box: HTMLElement, ctx: PlanCtx, st: PlanState): v
       shadeFresh.longestSun ? ` הקטע הרצוף הארוך ביותר בשמש: ק"מ \u2066${km(shadeFresh.longestSun.fromM)}–${km(shadeFresh.longestSun.toM)}\u2069.` : '') : null,
     st.shadeMsg ? h('p', { class: 'err' }, st.shadeMsg) : null,
     shadeBtn,
-    h('p', { class: 'muted small' }, 'צל מטופוגרפיה בלבד, עד 6 ק"מ לכיוון השמש, מנתוני גובה ברזולוציה של עשרות מטרים. בלי עננים, עצים וקירות קניון צרים. "בשמש" אינו מדד לעומס החום; לזה יש את התחזית.'));
+    h('p', { class: 'muted small' }, 'צל מטופוגרפיה בלבד, בלי עננים, עצים וקירות קניון צרים. "בשמש" אינו מדד לעומס חום.'));
   const light = section('אור וחושך', dark.length > 0,
     h('p', {}, `ביום היציאה (${fmtDay(trip.plan.departUtc, tz)}): זריחה ${tm(startDay.sunrise)}, שקיעה ${tm(startDay.sunset)}.`),
     h('p', {}, `ביום הסיום: שקיעה ${tm(endDay.sunset)}, חשכה ${tm(endDay.dusk)}. סיום מתוכנן ${fmtTime(end, tz)}`,
@@ -88,7 +88,7 @@ export function renderPlanning(box: HTMLElement, ctx: PlanCtx, st: PlanState): v
       : h('p', {}, 'לפי התוכנית כל המסלול באור.'),
     h('p', {}, `ירח בערב הסיום: ${Math.round(moon.fraction * 100)}% מואר, ${moon.altitude > 0 ? `${Math.round(moon.altitude)}° מעל האופק בתחילת החשכה` : 'מתחת לאופק בתחילת החשכה'}. `, moon.bright ? 'בשמיים בהירים הוא נותן אור של ממש, אבל לא מחליף פנס.' : 'אל תבנה על אור ירח.'),
     shadeBox,
-    h('p', { class: 'muted small' }, '"חשכה" כאן היא סוף הדמדומים האזרחיים (השמש 6° מתחת לאופק). בקניון או ביער חשוך מוקדם יותר. החישוב אסטרונומי ואינו תלוי בתחזית.'));
+    h('p', { class: 'muted small' }, '"חשכה" היא סוף הדמדומים האזרחיים. בקניון או ביער חשוך מוקדם יותר.'));
 
   // ---------- שעת אל-חזור ----------
   let turnBody: (Node | string | null)[];
@@ -163,7 +163,7 @@ export function renderPlanning(box: HTMLElement, ctx: PlanCtx, st: PlanState): v
       rk && scored.length === 0 ? h('div', { class: 'note', style: 'margin-top:8px' }, 'לאף אחד מהמועדים אין נתוני תחזית מלאים, ולכן אין דירוג.') : null,
       ...(rk ? scored.slice(0, 5).map((o, i) => optRow(o, i + 1, o.departUtc === trip.plan.departUtc)) : []),
       rk && curIdx >= 5 && rk.options[curIdx].score != null ? optRow(rk.options[curIdx], curIdx + 1, true) : null,
-      rk && scored.length ? h('p', { class: 'muted small' }, `דורגו ${scored.length} מועדים, לפי תחזית שנמשכה ${fmtAge(Date.now() - rk.fetchedAt)}. הדירוג משקלל רק את מה שבתחזית: הוא אינו כולל אזהרות רשמיות, גשם במעלה האגן או עומס מטיילים. מועדים שווים בציון מסודרים לפי השעה.`) : null,
+      rk && scored.length ? h('p', { class: 'muted small' }, `דורגו ${scored.length} מועדים, לפי תחזית שנמשכה ${fmtAge(Date.now() - rk.fetchedAt)}. הדירוג לפי התחזית בלבד, בלי אזהרות רשמיות ובלי גשם במעלה האגן.`) : null,
     ];
   }
   const when = section('מתי הכי כדאי לצאת', !!rk || st.rankBusy || !!st.rankMsg, ...whenBody);
@@ -213,7 +213,7 @@ export function renderPlanning(box: HTMLElement, ctx: PlanCtx, st: PlanState): v
         h('td', {}, `ק"מ ${km(p.alongM)}`), h('td', {}, h('b', {}, POI_NAMES[p.kind]), p.name ? ` ${p.name}` : '', p.note ? h('div', { class: 'muted small' }, p.note) : null),
         h('td', { class: 'muted' }, p.offM < 30 ? 'על המסלול' : `${Math.round(p.offM / 10) * 10} מ' מהמסלול`)))))
       : h('p', {}, `לא נמצאו ב-OpenStreetMap נקודות כאלה עד ${pois.radiusM} מ' מהמסלול. זה אינו אומר שאין מים או מחסה, רק שהם לא ממופים.`)) : null,
-    pois && !pois.items.some((p) => p.kind === 'hard') ? h('p', { class: 'muted small' }, 'לא נמצאו על המסלול קטעי שביל שמדורגים ב-OpenStreetMap כקשים או כלא ברורים. רוב השבילים שם אינם מדורגים כלל, ולכן זה אינו אומר שהמסלול קל.') : null,
+    pois && !pois.items.some((p) => p.kind === 'hard') ? h('p', { class: 'muted small' }, 'לא נמצאו קטעים שמדורגים ב-OpenStreetMap כקשים. רוב השבילים אינם מדורגים, ולכן זה אינו אומר שהמסלול קל.') : null,
     pois?.truncated ? h('p', { class: 'muted small' }, 'הרשימה קוצרה.') : null,
     st.poiMsg ? h('div', { class: 'err', role: 'alert' }, st.poiMsg + (pois ? ' מוצגת הרשימה הקודמת.' : ' אין רשימה להציג.')) : null,
     h('button', { class: 'block', disabled: st.poiBusy, onclick: () => void loadPois() }, st.poiBusy ? 'מחפש…' : pois ? 'חפש שוב' : 'חפש לאורך המסלול'),
@@ -232,7 +232,7 @@ export function renderPlanning(box: HTMLElement, ctx: PlanCtx, st: PlanState): v
       band.level >= 1 ? h('p', {}, 'באוויר כזה מאמץ ממושך קשה יותר, במיוחד לבעלי מחלות נשימה ולב. שקול לקצר או לדחות.') : null,
       air.coverage < 0.75 ? h('p', { class: 'muted small' }, 'הנתונים מכסים רק חלק משעות הטיול.') : null,
       trip.airError ? h('div', { class: 'err' }, trip.airError + ` מוצגת הבדיקה הקודמת.`) : null,
-      h('p', { class: 'muted small' }, `מקור: Open-Meteo Air Quality, מודל CAMS (Copernicus). נמשך ${fmtAge(Date.now() - air.fetchedAt)}. המודל גס (עשרות ק"מ) ואינו רואה אבק מקומי. דרגות המדד: עד 60 תקין, 60–80 גרוע, 80–100 גרוע מאוד, מעל 100 גרוע במיוחד.`),
+      h('p', { class: 'muted small' }, `מקור: Open-Meteo Air Quality, מודל CAMS (Copernicus). נמשך ${fmtAge(Date.now() - air.fetchedAt)}. המודל גס ואינו רואה אבק מקומי. מדד: עד 60 תקין, 60–80 גרוע, מעל 80 גרוע מאוד.`),
     ];
   }
   const airSec = section('אבק ואיכות אוויר', !!air && air.eaqi != null && eaqiBand(air.eaqi).level >= 1, ...airBody);

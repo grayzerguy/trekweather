@@ -141,13 +141,13 @@ export function alertsSettingsCard(): HTMLElement {
   const generate = () => {
     const field = (name: string, value: string) => h('label', {}, h('span', {}, name), h('input', { type: 'text', readonly: true, value, onfocus: (e: Event) => (e.target as HTMLInputElement).select() }));
     const appKey = random();
-    set(genBox, h('p', { class: 'muted small' }, 'שני ערכים אקראיים שנוצרו עכשיו בטלפון ולא נשלחו לשום מקום. העתק כל אחד ל-Cloudflare כ-Secret בשם שמעליו. את NTFY_TOPIC מזינים גם באפליקציית ntfy כשם הנושא. אל תשתף אותם.'),
+    set(genBox, h('p', { class: 'muted small' }, 'שני ערכים אקראיים שנוצרו בטלפון ולא נשלחו לשום מקום. העתק כל אחד ל-Cloudflare כ-Secret בשם שמעליו, ואת NTFY_TOPIC גם ל-ntfy כשם הנושא. אל תשתף אותם.'),
       field('NTFY_TOPIC', 'tw-' + random()), field('APP_KEY', appKey));
     key.value = appKey;
   };
   const remove = async () => { await saveAlertsConfig(null); url.value = ''; key.value = ''; say('note', 'החיבור הוסר מהטלפון הזה.'); };
   return h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', {}, 'שירות האזהרות'),
-    h('p', { class: 'muted' }, 'אזהרות השירות המטאורולוגי ומבזקי רשות הטבע והגנים מגיעים דרך שירות שרץ בחשבון Cloudflare שלך. הכתובת והמפתח נשמרים רק בטלפון הזה ואינם נכללים בקובץ הגיבוי.'),
+    h('p', { class: 'muted' }, 'האזהרות מגיעות דרך השירות שבחשבון Cloudflare שלך. הכתובת והמפתח נשמרים רק בטלפון הזה, ולא בגיבוי.'),
     h('label', {}, h('span', {}, 'כתובת השירות'), url),
     h('label', {}, h('span', {}, 'מפתח'), key),
     h('div', { class: 'row', style: 'margin-top:8px' },

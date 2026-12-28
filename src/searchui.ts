@@ -1,4 +1,5 @@
 /** חיפוש מקומות: כפתור שפותח לוח חיפוש מעל המפה */
+import { icon } from './icons';
 import { h, set } from './dom';
 import { listMyPoints } from './mypoints';
 import { norm, KIND_NAMES, loadPlaces, loadSavedPlaces, mergeIndexes, parseCoords, PLACES_FILE, searchPlaces, type PlaceIndex } from './places';
@@ -45,7 +46,7 @@ export function searchButton(center: () => [number, number] | null, onPick: (t: 
     const loadAll = loadAllPlaces;
     loadAll().then((i) => { idx = i; if (panel) render(); }, (e) => { if (panel) set(status, h('span', { class: 'err' }, e instanceof Error ? e.message : 'רשימת המקומות לא נטענה.')); });
   };
-  return h('button', { class: 'btn icon', 'aria-label': 'חיפוש מקום', onclick: open }, '🔍');
+  return h('button', { class: 'btn icon', 'aria-label': 'חיפוש מקום', onclick: open }, icon('search'));
 }
 
 /** רשימת המקומות של ישראל ושל כל אזור נוסף שנשמר בטלפון */
