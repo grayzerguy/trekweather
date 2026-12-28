@@ -9,21 +9,21 @@ const hotline = () => h('a', { href: 'tel:*3639' }, '*3639');
 const level = (text: string) => (/אדומ|אדום/.test(text) ? 3 : /כתומ|כתום/.test(text) ? 2 : 1);
 
 function manualLinks() {
-  return h('p', {}, 'בדוק ידנית לפני היציאה: ', ext(IMS_LINK, 'אזהרות השירות המטאורולוגי'), ', ', ext(RTG_LINK, 'מבזקי רשות הטבע והגנים'), ', ומוקד רט"ג ', hotline(), '.');
+  return h('p', {}, 'לבדיקה ידנית: ', ext(IMS_LINK, 'השירות המטאורולוגי'), ', ', ext(RTG_LINK, 'רשות הטבע והגנים'), ', מוקד ', hotline(), '.');
 }
 
 function body(cache: AlertsCache, error: string, now: number): Node[] {
   const d = cache.data;
   const v = imsView(d, d.now + (now - cache.fetchedAt));
   const out: Node[] = [];
-  if (error) out.push(h('div', { class: 'err', role: 'alert' }, `${error} מוצג המצב האחרון שנשמר בטלפון, מ-${fmtDayTime(cache.fetchedAt, TZ)}.`));
+  if (error) out.push(h('div', { class: 'err', role: 'alert' }, `${error} מוצג המצב השמור מ-${fmtDayTime(cache.fetchedAt, TZ)}.`));
 
   // השירות המטאורולוגי
   out.push(h('h3', {}, 'השירות המטאורולוגי'));
   const asOf = v.asOf != null ? fmtDayTime(v.asOf, TZ) : '';
-  if (v.state === 'never') out.push(h('div', { class: 'err', role: 'alert' }, 'האזהרות עוד לא נקראו מהשירות המטאורולוגי. זה אינו אומר שאין אזהרות.'));
-  if (v.state === 'stale') out.push(h('div', { class: 'err', role: 'alert' }, `תקלה: האזהרות לא נקראו מאז ${asOf}. ייתכן שיש אזהרות חדשות שאינן מוצגות כאן.`));
-  if (v.state === 'partial') out.push(h('div', { class: 'err', role: 'alert' }, v.failedFeeds.length ? `תקלה בקריאת חלק מהערוצים (${v.failedFeeds.join('; ')}). ייתכן שיש שם אזהרות שאינן מוצגות.` : 'תקלה בקריאת האזהרות. ייתכן שהרשימה חלקית.'));
+  if (v.state === 'never') out.push(h('div', { class: 'err', role: 'alert' }, 'האזהרות עוד לא נקראו. זה אינו אומר שאין אזהרות.'));
+  if (v.state === 'stale') out.push(h('div', { class: 'err', role: 'alert' }, `תקלה: האזהרות לא נקראו מאז ${asOf}. ייתכן שיש אזהרות חדשות.`));
+  if (v.state === 'partial') out.push(h('div', { class: 'err', role: 'alert' }, v.failedFeeds.length ? `תקלה בחלק מהערוצים (${v.failedFeeds.join('; ')}). ייתכן שחסרות אזהרות.` : 'תקלה בקריאת האזהרות. ייתכן שהרשימה חלקית.'));
   for (const a of v.active) {
     const areas = a.area.split(',').map((x) => AREA_NAMES[x] ?? x).join(', ');
     out.push(h('div', { class: `nav-wx lv${level(a.item.title + a.item.text)}` },
@@ -32,7 +32,7 @@ function body(cache: AlertsCache, error: string, now: number): Node[] {
       a.item.pub ? h('div', { class: 'muted small' }, 'פורסם ' + fmtDayTime(a.item.pub, TZ)) : null));
   }
   if (v.active.length === 0 && v.asOf != null) {
-    out.push(h('p', {}, v.state === 'ok' ? `לא היו אזהרות בעדכון של השירות המטאורולוגי נכון ל-${asOf}.` : `בקריאה המוצלחת האחרונה (${asOf}) לא היו אזהרות.`));
+    out.push(h('p', {}, v.state === 'ok' ? `לא היו אזהרות נכון ל-${asOf}.` : `בקריאה האחרונה (${asOf}) לא היו אזהרות.`));
   }
   if (v.asOf != null) out.push(h('p', { class: 'muted small' }, `${d.ims.credit} נקרא ב-${asOf}. `, ext(IMS_LINK, 'לאתר האזהרות')));
 
@@ -43,10 +43,10 @@ function body(cache: AlertsCache, error: string, now: number): Node[] {
     const rAge = d.now - r.lastOk;
     if (rAge > 2 * 3600000) out.push(h('div', { class: 'err', role: 'alert' }, `תקלה: המבזקים לא נקראו מאז ${fmtDayTime(r.lastOk, TZ)}.`));
     for (const it of r.items.slice(0, 8)) out.push(h('div', { class: 'nav-wx lvx' }, it.link ? ext(it.link, it.title) : it.title, it.pub ? h('div', { class: 'muted small' }, fmtDayTime(it.pub, TZ)) : null));
-    out.push(h('p', { class: 'muted small' }, `מקור: רשות הטבע והגנים, נקרא ב-${fmtDayTime(r.lastOk, TZ)}. אתר שאין עליו מבזק אינו בהכרח פתוח: לבירור, מוקד `, hotline(), '. ', ext(RTG_LINK, 'לכל המבזקים')));
+    out.push(h('p', { class: 'muted small' }, `רשות הטבע והגנים, נקרא ב-${fmtDayTime(r.lastOk, TZ)}. אתר בלי מבזק אינו בהכרח פתוח. מוקד `, hotline(), '. ', ext(RTG_LINK, 'לכל המבזקים')));
   } else {
     const why = r.status === 'blocked' ? 'אתר רשות הטבע והגנים חוסם קריאה אוטומטית' : r.status === 'disallowed' ? 'אתר רשות הטבע והגנים אוסר קריאה אוטומטית' : r.status === 'no-feed' ? 'לא נמצא ערוץ מבזקים לקריאה אוטומטית' : r.status === 'error' ? 'קריאת המבזקים נכשלה' : 'המבזקים עוד לא נקראו';
-    out.push(h('div', { class: 'note' }, `${why}, ולכן סגירות אינן מוצגות כאן. זה אינו אומר שהאתרים פתוחים. `, ext(RTG_LINK, 'בדוק את המבזקים באתר'), ' או במוקד ', hotline(), '.'));
+    out.push(h('div', { class: 'note' }, `${why}, ולכן סגירות אינן מוצגות. זה אינו אומר שהאתרים פתוחים. `, ext(RTG_LINK, 'בדוק באתר'), ' או במוקד ', hotline(), '.'));
   }
   return out;
 }
@@ -59,9 +59,9 @@ export function alertsCard(): HTMLElement {
   const render = (cache: AlertsCache | null, error: string, configured: boolean, loading: boolean) => {
     const refresh = configured ? h('button', { class: 'small', disabled: loading, onclick: () => void load(true) }, loading ? 'מרענן…' : 'רענן אזהרות') : null;
     if (!configured) {
-      set(box, h('div', { class: 'note' }, 'שירות האזהרות עוד לא מחובר לאפליקציה, ולכן אזהרות אינן מוצגות כאן. זה אינו אומר שאין אזהרות. החיבור נעשה במסך ההגדרות.'), manualLinks());
+      set(box, h('div', { class: 'note' }, 'שירות האזהרות לא מחובר, ולכן אזהרות אינן מוצגות. זה אינו אומר שאין אזהרות. מחברים בהגדרות.'), manualLinks());
     } else if (!cache) {
-      set(box, error ? h('div', { class: 'err', role: 'alert' }, `${error} אין מצב שמור להציג, וזה אינו אומר שאין אזהרות.`) : h('p', { class: 'muted' }, 'טוען אזהרות…'), error ? manualLinks() : null, refresh);
+      set(box, error ? h('div', { class: 'err', role: 'alert' }, `${error} אין מצב שמור, וזה אינו אומר שאין אזהרות.`) : h('p', { class: 'muted' }, 'טוען אזהרות…'), error ? manualLinks() : null, refresh);
     } else {
       set(box, ...body(cache, error, Date.now()), refresh);
     }
@@ -92,8 +92,7 @@ export function alertsCard(): HTMLElement {
 /** תזכורת שטחי אש: אין שכבה רשמית שמותר לקרוא אוטומטית, ולכן רק תזכורת וקישור */
 export function firingZoneCard(): HTMLElement {
   return h('div', { class: 'card' }, h('h2', {}, 'שטחי אש'),
-    h('p', {}, 'האפליקציה אינה בודקת אם המסלול עובר בשטח אש: תנאי השימוש של GovMap אוסרים קריאה אוטומטית של השכבה. כניסה לשטח אש מחייבת תיאום מראש עם צה"ל.'),
-    h('p', {}, 'בדוק את המסלול בשכבת "שטחי אש" ב-', ext('https://www.govmap.gov.il/', 'GovMap'), ' או במפת סימון שבילים עדכנית.'));
+    h('p', {}, 'האפליקציה אינה בודקת שטחי אש. כניסה לשטח אש מחייבת תיאום מראש עם צה"ל. בדוק את המסלול בשכבת "שטחי אש" ב-', ext('https://www.govmap.gov.il/', 'GovMap'), '.'));
 }
 
 /** כרטיס ההגדרות: כתובת השירות והמפתח נשמרים רק בטלפון, ואינם נכללים בקובץ הגיבוי */
