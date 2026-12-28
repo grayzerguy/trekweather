@@ -1,0 +1,16 @@
+# שירות הסנכרון של TrekWeather: שומר רק חבילות מוצפנות. הסוד אינו כאן: SYNC_TOKEN מוזן בלוח הבקרה כ-Secret.
+name = "trekweather-sync"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+keep_vars = true
+
+# בלי מזהה: wrangler יוצר את ה-KV בפריסה הראשונה
+[[kv_namespaces]]
+binding = "VAULT"
+
+[vars]
+ALLOWED_ORIGIN = "https://grayzerguy.github.io"
+
+[observability]
+enabled = true

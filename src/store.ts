@@ -44,10 +44,21 @@ async function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectS
   });
 }
 
+/** רישום "מתי השתנה" לכל פריט שמסתנכרן, והודעה לסנכרון האוטומטי. בלי תוכן, רק מזהה ושעה. */
+const TOUCH_KEY = 'tw-sync-touch';
+export function readTouch(): Record<string, number> {
+  try { const m = JSON.parse(localStorage.getItem(TOUCH_KEY) ?? '{}'); return m && typeof m === 'object' ? m : {}; } catch { return {}; }
+}
+function touch(itemId: string) {
+  try { const m = readTouch(); m[itemId] = Date.now(); localStorage.setItem(TOUCH_KEY, JSON.stringify(m)); } catch { /* אין אחסון: הסנכרון יסתדר בלי השעה */ }
+  try { dispatchEvent(new Event('tw-data-changed')); } catch { /* מחוץ לדפדפן */ }
+}
+export function forgetTouch(itemId: string) { try { const m = readTouch(); delete m[itemId]; localStorage.setItem(TOUCH_KEY, JSON.stringify(m)); } catch { /* כנ"ל */ } }
+
 export const listTrips = () => tx<Trip[]>('trips', 'readonly', (s) => s.getAll());
 export const getTrip = (id: string) => tx<Trip | undefined>('trips', 'readonly', (s) => s.get(id));
-export const putTrip = (trip: Trip) => tx('trips', 'readwrite', (s) => s.put(trip));
-export const deleteTrip = (id: string) => tx('trips', 'readwrite', (s) => s.delete(id));
+export const putTrip = (trip: Trip) => { touch('t:' + trip.id); return tx('trips', 'readwrite', (s) => s.put(trip)); };
+export const deleteTrip = (id: string) => { touch('t:' + id); return tx('trips', 'readwrite', (s) => s.delete(id)); };
 
 export const listPacks = () => tx<Pack[]>('packs', 'readonly', (s) => s.getAll());
 export const getPack = (tripId: string) => tx<Pack | undefined>('packs', 'readonly', (s) => s.get(tripId));
@@ -58,8 +69,9 @@ export const putTrails = (tripId: string, trails: Trails) => tx('trails', 'readw
 export const deleteTrails = (tripId: string) => tx('trails', 'readwrite', (s) => s.delete(tripId));
 
 export const listTracks = () => tx<Track[]>('tracks', 'readonly', (s) => s.getAll());
-export const putTrack = (track: Track) => tx('tracks', 'readwrite', (s) => s.put(track));
-export const deleteTrack = (id: string) => tx('tracks', 'readwrite', (s) => s.delete(id));
+// הקלטה פעילה נשמרת כל כמה שניות ואינה מסתנכרנת; רק הקלטה שהסתיימה מסומנת כשינוי
+export const putTrack = (track: Track) => { if (track.endedAt != null) touch('r:' + track.id); return tx('tracks', 'readwrite', (s) => s.put(track)); };
+export const deleteTrack = (id: string) => { touch('r:' + id); return tx('tracks', 'readwrite', (s) => s.delete(id)); };
 
 export const getRegion = (region: string) => tx<RegionState | undefined>('kv', 'readonly', (s) => s.get('region:' + region));
 export const putRegion = (state: RegionState) => tx('kv', 'readwrite', (s) => s.put(state, 'region:' + state.region));
@@ -74,7 +86,7 @@ export const chunkStore: ChunkStore = {
 };
 
 export const getKv = <T>(key: string) => tx<T | undefined>('kv', 'readonly', (s) => s.get(key));
-export const putKv = (key: string, value: unknown) => tx('kv', 'readwrite', (s) => s.put(value, key));
+export const putKv = (key: string, value: unknown) => { if (key === 'mypoints') touch('p'); return tx('kv', 'readwrite', (s) => s.put(value, key)); };
 
 export async function loadSettings(): Promise<Settings> {
   try {
@@ -83,7 +95,7 @@ export async function loadSettings(): Promise<Settings> {
     return mergeSettings(null);
   }
 }
-export const saveSettings = (settings: Settings) => tx('kv', 'readwrite', (s) => s.put(settings, 'settings'));
+export const saveSettings = (settings: Settings) => { touch('s'); return tx('kv', 'readwrite', (s) => s.put(settings, 'settings')); };
 
 export interface Backup {
   app: 'trekweather';

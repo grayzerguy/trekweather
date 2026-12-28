@@ -1,3 +1,5 @@
+import { syncSettingsCard, takePairLink } from './syncui';
+import { startAutoSync } from './syncauto';
 import { icon } from './icons';
 import './style.css';
 import type { Trip } from './types';
@@ -36,7 +38,7 @@ import { indexAtDistance } from './geo';
 import { snapshot } from './planning';
 import { fetchAir } from './airq';
 
-const VERSION = '1.4.7';
+const VERSION = '1.5.0';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -195,7 +197,7 @@ async function viewHome() {
     })(),
     tracks.length ? h('h2', { class: 'section' }, 'הקלטות') : null,
     ...tracks.map(trackCard),
-    h('p', { class: 'muted small', style: 'margin-top:12px' }, 'המסלולים נשמרים רק בטלפון הזה. לצורך התחזית והמפה נשלחות נקודות לאורך המסלול ל-Open-Meteo ולשרת המפות.'),
+    h('p', { class: 'muted small', style: 'margin-top:12px' }, 'המסלולים נשמרים במכשיר הזה (ובסנכרון מוצפן, אם הפעלת אותו). לצורך התחזית והמפה נשלחות נקודות לאורך המסלול ל-Open-Meteo ולשרת המפות.'),
     installGuide(),
     credits(),
   );
@@ -1189,13 +1191,14 @@ async function viewSettings() {
       h('button', { class: 'primary grow', onclick: save }, 'שמור הגדרות'),
       h('button', { onclick: async () => { settings = structuredClone(DEFAULT_SETTINGS); await saveSettings(settings); applyTheme(); viewSettings(); } }, 'אפס')),
     alertsSettingsCard(),
+    syncSettingsCard(),
     h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', {}, 'גיבוי'),
-      h('p', { class: 'muted' }, 'הטיולים נשמרים רק בטלפון הזה, ו-iOS עלול למחוק אותם אם האפליקציה לא נפתחת זמן רב. כדאי לייצא גיבוי.'),
+      h('p', { class: 'muted' }, 'הטיולים נשמרים במכשיר הזה, ו-iOS עלול למחוק אותם אם האפליקציה לא נפתחת זמן רב. כדאי לייצא גיבוי.'),
       h('div', { class: 'row' },
         h('button', { class: 'grow', onclick: async () => download(`trekweather-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await exportBackup(settings))) }, 'ייצוא גיבוי'),
         h('button', { class: 'grow', onclick: () => importInput.click() }, 'ייבוא גיבוי'), importInput)),
     h('div', { class: 'card' }, h('h2', {}, 'פרטיות'),
-      h('p', { class: 'muted' }, 'אין שרת ואין חשבון. המסלולים נשמרים בטלפון בלבד. כדי לקבל תחזית נשלחות קואורדינטות של נקודות לאורך המסלול ל-Open-Meteo, והמפה מבקשת אריחים של אזור המסלול מ-OpenFreeMap ומ-Mapterhorn (תבליט). סימון השבילים מבקש מ-Overpass API את השבילים במלבן שסביב המסלול. לשרתי המפות נשלחת גם כתובת האפליקציה, כדי לזהות אותה כנדרש בתנאי השימוש שלהם. המיקום שלך מ-GPS נשאר בטלפון. אין דרך לקבל תחזית או מפה בלי הבקשות האלה.')),
+      h('p', { class: 'muted' }, 'אין חשבון משתמש. המסלולים נשמרים במכשיר. אם הפעלת סנכרון בין מכשירים, הם נשמרים גם בשירות שבחשבון ה-Cloudflare שלך, מוצפנים במפתח שנמצא רק במכשירים שלך. כדי לקבל תחזית נשלחות קואורדינטות של נקודות לאורך המסלול ל-Open-Meteo, והמפה מבקשת אריחים של אזור המסלול מ-OpenFreeMap ומ-Mapterhorn (תבליט). סימון השבילים מבקש מ-Overpass API את השבילים במלבן שסביב המסלול. לשרתי המפות נשלחת גם כתובת האפליקציה, כדי לזהות אותה כנדרש בתנאי השימוש שלהם. המיקום שלך מ-GPS נשאר בטלפון. אין דרך לקבל תחזית או מפה בלי הבקשות האלה.')),
     credits(),
   );
 }
@@ -1260,6 +1263,13 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 (async () => {
   settings = await loadSettings();
   applyTheme();
+  takePairLink();
+  startAutoSync({
+    removeTripData,
+    onSettings: async () => { settings = await loadSettings(); applyTheme(); },
+    // רשימת הטיולים מתרעננת כשהגיע משהו ממכשיר אחר; מסכים אחרים אינם מופרעים באמצע
+    onChanged: () => { if (location.hash === '#/trips') void route(); },
+  });
   window.addEventListener('hashchange', route);
   await route();
 })();
