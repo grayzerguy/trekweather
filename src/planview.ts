@@ -40,8 +40,8 @@ export async function viewPlan(ctx: { app: HTMLElement; settings: Settings }): P
   async function graphFor(points: { lat: number; lon: number }[]): Promise<Graph> {
     if (graph && points.every((p) => graph!.contains(p.lat, p.lon, 0.004))) return graph;
     const box = routingBbox(points);
-    if (!box) throw new RouterError('הנקודה רחוקה מדי מהקודמת להצמדה לשבילים. הוסף נקודת ביניים קרובה יותר.');
-    if (!navigator.onLine) throw new RouterError('אין רשת, ולכן אי אפשר להצמיד לשבילים. אפשר לעבור לציור חופשי.');
+    if (!box) throw new RouterError('הנקודה רחוקה מדי מהקודמת. הוסף נקודת ביניים.');
+    if (!navigator.onLine) throw new RouterError('אין רשת להצמדה לשבילים. עבור לציור חופשי.');
     graph = await fetchGraph(box);
     return graph;
   }
@@ -59,20 +59,20 @@ export async function viewPlan(ctx: { app: HTMLElement; settings: Settings }): P
       const g = await graphFor(prev ? [prev, { lat, lon }] : [{ lat, lon }]);
       if (disposed) return;
       const to = g.snap(lat, lon, SNAP_M);
-      if (!to) { busy = false; return say(`אין שביל או דרך ב-OpenStreetMap עד ${SNAP_M} מ' מהנקודה. התקרב במפה ולחץ על השביל, או עבור לציור חופשי.`, true); }
+      if (!to) { busy = false; return say(`אין שביל או דרך עד ${SNAP_M} מ' מהנקודה. לחץ על השביל עצמו, או עבור לציור חופשי.`, true); }
       const anchor: Anchor = { lat: to.lat, lon: to.lon, snapped: true };
       if (!prev) draft = addPoint(draft, anchor, null);
       else {
         const from = g.snap(prev.lat, prev.lon, prev.snapped ? 30 : SNAP_M);
         const r = from ? g.route(from, to) : null;
-        if (!r) { busy = false; return say('לא נמצא חיבור בשבילים בין הנקודה הקודמת לנקודה הזו. הנקודה לא נוספה. נסה נקודה קרובה יותר, או עבור לציור חופשי לקטע הזה.', true); }
+        if (!r) { busy = false; return say('אין חיבור בשבילים מהנקודה הקודמת, והנקודה לא נוספה. נסה נקודה קרובה יותר, או ציור חופשי.', true); }
         // אם הנקודה הקודמת צוירה חופשי, מחברים אותה בקו ישר לתחילת השביל
         const leg: [number, number][] = prev.snapped ? r.coords : [[prev.lon, prev.lat], ...r.coords];
         draft = addPoint(draft, anchor, leg);
       }
       msg = '';
     } catch (e) {
-      msg = e instanceof RouterError ? e.message : 'ההצמדה נכשלה: ' + (e as Error).message;
+      msg = e instanceof RouterError ? (/ציור חופשי|נקודת ביניים|קרובות יותר/.test(e.message) ? e.message : `${e.message} אפשר גם ציור חופשי.`) : 'ההצמדה נכשלה. נסה שוב, או עבור לציור חופשי.';
       msgBad = true;
     }
     busy = false; redraw(); render();
@@ -86,7 +86,7 @@ export async function viewPlan(ctx: { app: HTMLElement; settings: Settings }): P
       await putTrip(trip);
       location.hash = `#/trip/${trip.id}`;
     } catch (e) {
-      busy = false; say('השמירה נכשלה: ' + (e as Error).message, true);
+      busy = false; say('השמירה נכשלה. נסה שוב.', true);
     }
   }
 

@@ -181,7 +181,7 @@ class MinHeap {
 export class RouterError extends Error {}
 
 export function graphFromOverpass(json: any, bbox: Bbox, major = false): Graph {
-  if (!json || !Array.isArray(json.elements)) throw new RouterError('התקבלה מ-Overpass תשובה במבנה לא מוכר.');
+  if (!json || !Array.isArray(json.elements)) throw new RouterError('תשובה לא תקינה משרת השבילים (Overpass). נסה שוב.');
   const g = new Graph(bbox);
   for (const el of json.elements) {
     if (el.type !== 'way' || !Array.isArray(el.nodes) || !Array.isArray(el.geometry)) continue;
@@ -215,12 +215,12 @@ export async function fetchGraph(bbox: Bbox, fetchFn: typeof fetch = fetch, mode
   try {
     res = await overpassPost(routingQuery(bbox, mode), fetchFn);
   } catch {
-    throw new RouterError('אין חיבור לשרת Overpass, ולכן אי אפשר להצמיד לשבילים כרגע.');
+    throw new RouterError('אין חיבור לשרת השבילים. נסה שוב.');
   }
-  if (overpassBusy(res.status)) throw new RouterError('שרת השבילים (Overpass) עמוס או לא עונה כרגע, גם בניסיון שני. זו תקלה זמנית אצלם: לחץ שוב בעוד דקה, או עבור לציור חופשי.');
-  if (!res.ok) throw new RouterError(`שרת Overpass החזיר שגיאה (HTTP ${res.status}).`);
+  if (overpassBusy(res.status)) throw new RouterError('שרת השבילים עמוס או לא עונה כרגע (תקלה זמנית). נסה שוב בעוד דקה.');
+  if (!res.ok) throw new RouterError(`שרת השבילים החזיר שגיאה (HTTP ${res.status}). נסה שוב.`);
   let json: any;
-  try { json = await res.json(); } catch { throw new RouterError('התקבלה מ-Overpass תשובה שאינה ניתנת לקריאה.'); }
-  if (typeof json?.remark === 'string' && /error|timed out/i.test(json.remark)) throw new RouterError('שרת Overpass לא סיים את השאילתה בזמן. נסה מרחק קצר יותר בין הנקודות.');
+  try { json = await res.json(); } catch { throw new RouterError('תשובה לא תקינה משרת השבילים (Overpass). נסה שוב.'); }
+  if (typeof json?.remark === 'string' && /error|timed out/i.test(json.remark)) throw new RouterError('שרת השבילים לא סיים את השאילתה בזמן. נסה נקודות קרובות יותר.');
   return graphFromOverpass(json, bbox, mode !== 'walk');
 }

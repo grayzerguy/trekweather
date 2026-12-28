@@ -269,6 +269,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   /** הודעות שרת השבילים בנוסח קצר לחלונית המדידה; מסך תכנון המסלול מציג את הנוסח המלא */
   function shortRouterMsg(m: string): string {
     if (/עמוס או לא עונה/.test(m)) return 'שרת השבילים לא עונה כרגע (תקלה זמנית). נסה שוב בעוד דקה, או עבור לקו אווירי.';
+    if (/לא סיים את השאילתה/.test(m)) return m;
     if (/אין חיבור לשרת/.test(m)) return 'אין חיבור לשרת השבילים. נסה שוב, או עבור לקו אווירי.';
     if (/לא סיים את השאילתה/.test(m)) return 'שרת השבילים לא סיים בזמן. נסה נקודות קרובות יותר.';
     const http = /HTTP (\d+)/.exec(m);
