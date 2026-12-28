@@ -1,0 +1,12 @@
+name:he=* { name '${name:he}' }
+name=* { name '${name}' }
+natural=spring [0x6511 resolution 22]
+man_made ~ '(cistern|water_well|reservoir_covered)' | water=cistern | amenity=drinking_water [0x6414 resolution 22]
+natural=cave_entrance [0x6601 resolution 23]
+natural=peak [0x6616 resolution 22]
+tourism=camp_site [0x2b03 resolution 22]
+tourism=picnic_site [0x4a00 resolution 23]
+tourism=viewpoint [0x2c04 resolution 23]
+waterway=waterfall | natural=waterfall [0x6508 resolution 22]
+(historic=ruins | historic=archaeological_site | natural ~ '(arch|rock|sinkhole|gorge)') & name=* [0x6607 resolution 23]
+amenity=parking & access!=private & access!=no & parking!=underground [0x2f0b resolution 23]

@@ -1,0 +1,40 @@
+# שמות: עברית אם יש
+name:he=* { name '${name:he}' }
+name=* { name '${name}' }
+tw_trail=* & tw_tname=* { name '${tw_tname}' }
+access=private | access=no { delete tw_plain }
+highway=track | (highway ~ '(unclassified|residential|service|tertiary|road)' & surface ~ '(unpaved|compacted|fine_gravel|gravel|dirt|ground|earth|sand|pebblestone)') { set tw_on=track }
+highway ~ '(path|footway|steps|bridleway|cycleway|pedestrian|via_ferrata)' { set tw_on=path }
+highway=* & tw_on!=* { set tw_on=road }
+# שביל מסומן: על שביל הליכה, על דרך עפר, על כביש
+tw_trail=red & tw_on=path [0x10e00 resolution 20]
+tw_trail=red & tw_on=track [0x10e08 resolution 20]
+tw_trail=red & tw_on=road [0x10e10 resolution 20]
+tw_trail=blue & tw_on=path [0x10e01 resolution 20]
+tw_trail=blue & tw_on=track [0x10e09 resolution 20]
+tw_trail=blue & tw_on=road [0x10e11 resolution 20]
+tw_trail=green & tw_on=path [0x10e02 resolution 20]
+tw_trail=green & tw_on=track [0x10e0a resolution 20]
+tw_trail=green & tw_on=road [0x10e12 resolution 20]
+tw_trail=black & tw_on=path [0x10e03 resolution 20]
+tw_trail=black & tw_on=track [0x10e0b resolution 20]
+tw_trail=black & tw_on=road [0x10e13 resolution 20]
+tw_trail=orange & tw_on=path [0x10e04 resolution 20]
+tw_trail=orange & tw_on=track [0x10e0c resolution 20]
+tw_trail=orange & tw_on=road [0x10e14 resolution 20]
+tw_trail=purple & tw_on=path [0x10e05 resolution 20]
+tw_trail=purple & tw_on=track [0x10e0d resolution 20]
+tw_trail=purple & tw_on=road [0x10e15 resolution 20]
+tw_trail=yellow & tw_on=path [0x10e06 resolution 20]
+tw_trail=yellow & tw_on=track [0x10e0e resolution 20]
+tw_trail=yellow & tw_on=road [0x10e16 resolution 20]
+tw_trail=other & tw_on=path [0x10e07 resolution 20]
+tw_trail=other & tw_on=track [0x10e0f resolution 20]
+tw_trail=other & tw_on=road [0x10e17 resolution 20]
+# לא מסומן
+highway=track & (tracktype ~ 'grade[45]' | 4wd_only=yes | 4wd_only=recommended | smoothness ~ '(very_bad|horrible|very_horrible|impassable)') & access!=private & access!=no [0x10e1a resolution 21]
+highway=track & (tracktype ~ 'grade[12]' | smoothness ~ '(excellent|good|intermediate)' | surface ~ '(paved|asphalt|concrete|compacted|fine_gravel|gravel)') & access!=private & access!=no [0x10e19 resolution 21]
+highway=track & access!=private & access!=no [0x10e18 resolution 21]
+highway ~ '(path|footway|bridleway|steps|via_ferrata)' & access!=private & access!=no [0x10e1b resolution 22]
+natural=cliff [0x10e1c resolution 22]
+(waterway=stream | waterway=river | waterway=wadi) & (intermittent=yes | seasonal=yes | waterway=wadi) [0x10e1d resolution 21]

@@ -1,0 +1,69 @@
+name: Build Garmin map
+
+# בונה שכבת שבילים לשעוני ומכשירי Garmin (קובץ ‎.img) מנתוני OpenStreetMap, בעזרת mkgmap (קוד פתוח).
+# שכבה שקופה: שבילים מסומנים בצבע הסימון, שבילים, דרכי עפר, נחלי אכזב, מצוקים ונקודות טיול.
+# הקובץ נשמר ב-Release בשם maps. להרצה ידנית אפשר לבחור אזור אחר של Geofabrik.
+on:
+  workflow_dispatch:
+    inputs:
+      extract:
+        description: 'Geofabrik path, e.g. asia/israel-and-palestine or europe/greece'
+        default: 'asia/israel-and-palestine'
+      slug:
+        description: 'Short file name, e.g. israel or greece'
+        default: 'israel'
+      family:
+        description: 'Garmin family id (unique per region, 4 digits)'
+        default: '7301'
+      codepage:
+        description: 'Label code page: 1255 Hebrew, 1252 Latin, 1253 Greek, 1251 Cyrillic'
+        default: '1255'
+  push:
+    branches: [main]
+    paths: ['mapbuild/garmin/**', '.github/workflows/garmin.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: garmin-${{ inputs.slug || 'israel' }}
+  cancel-in-progress: true
+
+env:
+  EXTRACT: ${{ inputs.extract || 'asia/israel-and-palestine' }}
+  SLUG: ${{ inputs.slug || 'israel' }}
+  FAMILY: ${{ inputs.family || '7301' }}
+  CODEPAGE: ${{ inputs.codepage || '1255' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install mkgmap
+        run: sudo apt-get update -q && sudo apt-get install -y -q mkgmap mkgmap-splitter
+      - name: Download OpenStreetMap extract
+        run: |
+          case "$EXTRACT$SLUG$FAMILY$CODEPAGE" in *[!a-z0-9/-]*) echo "bad input"; exit 1;; esac
+          mkdir -p work && curl -fsSL --retry 4 --retry-delay 20 -o work/area.osm.pbf "https://download.geofabrik.de/${EXTRACT}-latest.osm.pbf"
+          ls -la work
+      - name: Split
+        run: mkgmap-splitter --output-dir=work/split --mapid=${FAMILY}0001 --max-nodes=1200000 work/area.osm.pbf > work/split.log 2>&1 || (tail -30 work/split.log; exit 1)
+      - name: Build map
+        run: |
+          sed "s/^FID=.*/FID=${FAMILY}/; s/^CodePage=.*/CodePage=${CODEPAGE}/" mapbuild/garmin/trek.txt > work/trek.txt
+          mkgmap --style-file=mapbuild/garmin/style --family-id=${FAMILY} --product-id=1 \
+            --family-name="TrekWeather ${SLUG}" --series-name="TrekWeather ${SLUG}" --description="TrekWeather trails ${SLUG}" \
+            --code-page=${CODEPAGE} --transparent --draw-priority=28 --gmapsupp --output-dir=work/out \
+            --copyright-message="Map data (c) OpenStreetMap contributors, ODbL" \
+            -c work/split/template.args work/trek.txt > work/mkgmap.log 2>&1 || (tail -40 work/mkgmap.log; exit 1)
+          grep -c "SEVERE" work/mkgmap.log || true
+          cp work/out/gmapsupp.img "work/trekweather-${SLUG}.img"
+          ls -la work/out | head -20; ls -la work/*.img
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view maps >/dev/null 2>&1 || gh release create maps --title "Map data" --notes "Map files built from OpenStreetMap data (ODbL)."
+          gh release upload maps "work/trekweather-${SLUG}.img" --clobber

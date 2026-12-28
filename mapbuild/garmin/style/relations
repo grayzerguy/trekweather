@@ -1,0 +1,9 @@
+# צבע הסימון: הצבע הראשון ב-osmc:symbol, ואם אין, התג colour
+type=route & (route=hiking | route=foot) & (osmc:symbol ~ '(red):.*' | (osmc:symbol!=* & colour ~ '(red)')) { apply { set tw_trail=red; set tw_tname='${name:he}' | '${name}' | '${ref}' } }
+type=route & (route=hiking | route=foot) & (osmc:symbol ~ '(blue):.*' | (osmc:symbol!=* & colour ~ '(blue)')) { apply { set tw_trail=blue; set tw_tname='${name:he}' | '${name}' | '${ref}' } }
+type=route & (route=hiking | route=foot) & (osmc:symbol ~ '(green):.*' | (osmc:symbol!=* & colour ~ '(green)')) { apply { set tw_trail=green; set tw_tname='${name:he}' | '${name}' | '${ref}' } }
+type=route & (route=hiking | route=foot) & (osmc:symbol ~ '(black):.*' | (osmc:symbol!=* & colour ~ '(black)')) { apply { set tw_trail=black; set tw_tname='${name:he}' | '${name}' | '${ref}' } }
+type=route & (route=hiking | route=foot) & (osmc:symbol ~ '(orange):.*' | (osmc:symbol!=* & colour ~ '(orange)')) { apply { set tw_trail=orange; set tw_tname='${name:he}' | '${name}' | '${ref}' } }
+type=route & (route=hiking | route=foot) & (osmc:symbol ~ '(purple|violet):.*' | (osmc:symbol!=* & colour ~ '(purple|violet)')) { apply { set tw_trail=purple; set tw_tname='${name:he}' | '${name}' | '${ref}' } }
+type=route & (route=hiking | route=foot) & (osmc:symbol ~ '(yellow):.*' | (osmc:symbol!=* & colour ~ '(yellow)')) { apply { set tw_trail=yellow; set tw_tname='${name:he}' | '${name}' | '${ref}' } }
+type=route & (route=hiking | route=foot) { apply { add tw_trail=other; add tw_tname='${name:he}' | '${name}' | '${ref}' } }
