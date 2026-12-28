@@ -201,10 +201,10 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       // גרף של כבישים בלבד אינו מתאים לנקודות קרובות, ששם רוצים גם שבילים
       if (!mRoadsOnly || !routingBbox(points)) return mGraph;
     }
-    if (!navigator.onLine) throw new RouterError('אין רשת, ולכן אי אפשר למדוד לאורך דרכים שאינן במסלול הטעון. אפשר לעבור לקו אווירי.');
+    if (!navigator.onLine) throw new RouterError('אין רשת למדידה לאורך דרכים. עבור לקו אווירי.');
     const near = routingBbox(points);
     const box = near ?? routingBbox(points, 3000, 6000);
-    if (!box) throw new RouterError('הנקודות רחוקות מדי זו מזו למדידה אחת (מעל כ-70 ק"מ). הוסף נקודת ביניים, או עבור לקו אווירי.');
+    if (!box) throw new RouterError('הנקודות רחוקות מדי (מעל כ-70 ק"מ). הוסף נקודת ביניים, או עבור לקו אווירי.');
     mGraph = await fetchGraph(box, fetch, near ? 'all' : 'roads');
     mRoadsOnly = !near;
     return mGraph;
@@ -249,12 +249,12 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
           if (gen !== mGen || measure !== mine) return;
           const sf = g.snap(prev[0], prev[1], TRAIL_SNAP_M), st = g.snap(lat, lon, TRAIL_SNAP_M);
           const r = sf && st ? g.route(sf, st) : null;
-          if (!sf || !st) mMsg = `${mRoadsOnly ? 'אין כביש' : 'אין שביל או כביש'} ב-OpenStreetMap עד ${TRAIL_SNAP_M} מ' מ${sf ? 'הנקודה הזו' : 'הנקודה הקודמת'}. ${mRoadsOnly ? 'הנקודות רחוקות, ולכן המדידה היא בכבישים בלבד: גע על כביש, או הוסף נקודות ביניים קרובות.' : 'גע על השביל או הכביש עצמו, או עבור לקו אווירי.'}`;
-          else if (!r) mMsg = 'לא נמצא חיבור בדרכים בין שתי הנקודות. נסה נקודה קרובה יותר, או עבור לקו אווירי.';
+          if (!sf || !st) mMsg = `אין ${mRoadsOnly ? 'כביש' : 'שביל או כביש'} עד ${TRAIL_SNAP_M} מ' מ${sf ? 'הנקודה הזו' : 'הנקודה הקודמת'}. ${mRoadsOnly ? 'במרחק כזה נמדדים כבישים בלבד: גע על כביש.' : 'גע על הדרך עצמה, או עבור לקו אווירי.'}`;
+          else if (!r) mMsg = 'אין חיבור בדרכים בין הנקודות. נסה נקודה קרובה יותר, או קו אווירי.';
           else { leg = { coords: r.coords, lengthM: r.lengthM, kind: mRoadsOnly ? 'road' : 'trail', asc: null, desc: null }; from = [sf.lat, sf.lon]; to = [st.lat, st.lon]; mMsg = ''; }
         } catch (e) {
           if (gen !== mGen) return;
-          mMsg = e instanceof RouterError ? (/עמוס או לא עונה/.test(e.message) ? 'שרת השבילים לא עונה כרגע (תקלה זמנית). נסה שוב בעוד דקה, או עבור לקו אווירי.' : e.message) : 'חיפוש השבילים נכשל: ' + (e as Error).message;
+          mMsg = e instanceof RouterError ? shortRouterMsg(e.message) : 'חיפוש הדרכים נכשל. נסה שוב, או עבור לקו אווירי.';
         }
         mBusy = false;
         if (!leg) return renderMeasure();
@@ -265,6 +265,16 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     measure.push(to); mLegs.push(leg);
     if (leg.kind !== 'route') sampleLeg(leg);
     drawMeasure(); renderMeasure();
+  }
+  /** הודעות שרת השבילים בנוסח קצר לחלונית המדידה; מסך תכנון המסלול מציג את הנוסח המלא */
+  function shortRouterMsg(m: string): string {
+    if (/עמוס או לא עונה/.test(m)) return 'שרת השבילים לא עונה כרגע (תקלה זמנית). נסה שוב בעוד דקה, או עבור לקו אווירי.';
+    if (/אין חיבור לשרת/.test(m)) return 'אין חיבור לשרת השבילים. נסה שוב, או עבור לקו אווירי.';
+    if (/לא סיים את השאילתה/.test(m)) return 'שרת השבילים לא סיים בזמן. נסה נקודות קרובות יותר.';
+    const http = /HTTP (\d+)/.exec(m);
+    if (http) return `שרת השבילים החזיר שגיאה (${http[1]}). נסה שוב, או עבור לקו אווירי.`;
+    if (/Overpass/.test(m)) return 'תשובה לא תקינה משרת השבילים. נסה שוב, או עבור לקו אווירי.';
+    return m;
   }
   function renderMeasure() {
     measureBtn.classList.toggle('on', !!measure);
