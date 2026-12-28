@@ -104,11 +104,13 @@ export function openPoiCard(t: PoiTarget, opt: PoiOptions) {
       myPhotoUrl && !editing ? h('img', { class: 'poi-myphoto', src: myPhotoUrl, alt: 'התמונה שלי של ' + title }) : null,
       msg ? h('div', { class: 'err', role: 'alert' }, msg) : null,
       editing ? editor() : h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin:8px 0' },
-        opt.onWeather ? h('button', { onclick: () => { close(); opt.onWeather!(t.lat, t.lon); } }, '🌤 תחזית כאן') : null,
+        opt.onWeather ? h('button', { onclick: () => { close(); opt.onWeather!(t.lat, t.lon); } }, icon('weather', 20), 'תחזית כאן') : null,
         h('button', { onclick: () => { editing = true; render(); } }, mine ? 'ערוך' : [icon('star', 20), 'שמור כנקודה שלי']),
         mine ? h('button', { onclick: async () => { if (!confirm(`למחוק את הנקודה "${mine!.name}"?`)) return; opt.onChanged(await deleteMyPoint(mine!.id)); close(); } }, 'מחק') : null),
-      !editing ? h('div', { class: 'muted small' }, 'נסיעה לכאן: ', h('a', { href: links.waze, target: '_blank', rel: 'noopener' }, 'Waze'), ' · ',
-        h('a', { href: links.google, target: '_blank', rel: 'noopener' }, 'Google Maps'), ' · ', h('a', { href: links.apple, target: '_blank', rel: 'noopener' }, 'מפות Apple')) : null,
+      !editing ? h('div', { class: 'row poi-drive' }, h('span', { class: 'muted small' }, 'נסיעה לכאן'),
+        h('a', { class: 'btn small', href: links.waze, target: '_blank', rel: 'noopener' }, 'Waze'),
+        h('a', { class: 'btn small', href: links.google, target: '_blank', rel: 'noopener', 'aria-label': 'Google Maps' }, 'Google'),
+        h('a', { class: 'btn small', href: links.apple, target: '_blank', rel: 'noopener', 'aria-label': 'מפות Apple' }, 'Apple')) : null,
       !editing ? wikiSection() : null);
   }
 

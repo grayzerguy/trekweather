@@ -170,7 +170,8 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     if (wxKey && key.every((x, i) => x === wxKey![i])) return;
     wxKey = key;
     set(wxBox,
-      h('div', {}, h('b', {}, 'מזג אוויר בנקודה'), ' ', h('span', { class: 'muted small' }, 'גע במפה כדי לבחור נקודה אחרת.')),
+      h('div', { class: 'panel-head' }, h('b', {}, 'מזג אוויר בנקודה'), h('button', { class: 'x', 'aria-label': 'סגור', onclick: () => closeWx() }, icon('close', 20))),
+      h('div', { class: 'muted small' }, 'גע במפה כדי לבחור נקודה אחרת.'),
       wxBusy ? h('div', { class: 'muted' }, `מושך תחזית (${wxLabel})…`) : null,
       wxErr ? h('div', { class: 'err', role: 'alert' }, wxErr) : null,
       !wxBusy && wx ? renderPointWx(wx, wxLabel) : null,
@@ -180,8 +181,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
           `${sv.label === 'המיקום שלי' ? 'מיקום' : 'נקודה'} ${sv.lat.toFixed(3)}, ${sv.lon.toFixed(3)} · ${fmtAge(Date.now() - sv.forecast.fetchedAt)}`)))) : null,
       h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap' },
         fix && !suspect ? h('button', { class: 'small', disabled: wxBusy, onclick: () => void loadWx(fix!.lat, fix!.lon, 'המיקום שלי') }, 'במיקום שלי') : null,
-        wx ? h('button', { class: 'small', disabled: wxBusy, onclick: () => void loadWx(wx!.lat, wx!.lon, wxLabel) }, 'רענן') : null,
-        h('button', { class: 'small', onclick: () => closeWx() }, 'סגור')));
+        wx ? h('button', { class: 'small', disabled: wxBusy, onclick: () => void loadWx(wx!.lat, wx!.lon, wxLabel) }, 'רענן') : null));
   }
   const sampleEle = demSampler(fetchDemTile, 12);
   const measureBtn = h('button', { class: 'fab', 'aria-label': 'מדידת מרחק על המפה', onclick: () => { if (measure) closeMeasure(); else openMeasure(); } }, icon('ruler', 26));
