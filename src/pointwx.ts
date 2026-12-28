@@ -1,4 +1,5 @@
 /** תחזית לנקודה אחת (המיקום שלי או נקודה שנבחרה במפה): עכשיו והשעות הקרובות. */
+import { icon } from './icons';
 import tzlookup from 'tz-lookup';
 import * as SunCalc from 'suncalc';
 import { assessPoint, bucketHourly, interpHourly, type PointAssessment } from './assess';
@@ -81,18 +82,29 @@ export async function fetchPointWx(lat: number, lon: number, ele: number | null,
 const dayName = (ms: number, tz: string) => new Intl.DateTimeFormat('he-IL', { weekday: 'short', timeZone: tz }).format(ms);
 const v = (x: number | null, d = 0) => (x == null ? '—' : fmt(x, d));
 
-/** סמל לקוד מזג אוויר של WMO. לילה משנה רק את סמלי השמיים הבהירים. */
-export function wxIcon(code: number | null, night: boolean): string {
-  if (code == null) return '·';
-  if (code >= 95) return '⛈';
-  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return '🌨';
-  if ((code >= 61 && code <= 67) || code === 81 || code === 82) return '🌧';
-  if ((code >= 51 && code <= 57) || code === 80) return night ? '🌧' : '🌦';
-  if (code === 45 || code === 48) return '🌫';
-  if (code === 3) return '☁️';
-  if (code === 2) return night ? '☁️' : '⛅';
-  if (code === 1) return night ? '🌙' : '🌤';
-  return night ? '🌙' : '☀️';
+/** סוג הסמל לקוד מזג אוויר של WMO. לילה משנה רק את סמלי השמיים הבהירים. null = אין נתון. */
+export type WxKind = 'sun' | 'moon' | 'partly' | 'partly-night' | 'cloud' | 'fog' | 'drizzle' | 'rain' | 'snow' | 'storm';
+export function wxKind(code: number | null, night: boolean): WxKind | null {
+  if (code == null) return null;
+  if (code >= 95) return 'storm';
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snow';
+  if ((code >= 61 && code <= 67) || code === 81 || code === 82) return 'rain';
+  if ((code >= 51 && code <= 57) || code === 80) return 'drizzle';
+  if (code === 45 || code === 48) return 'fog';
+  if (code === 3) return 'cloud';
+  if (code === 2) return night ? 'partly-night' : 'partly';
+  if (code === 1) return night ? 'moon' : 'partly';
+  return night ? 'moon' : 'sun';
+}
+const WX_NAMES: Record<WxKind, string> = { sun: 'בהיר', moon: 'לילה בהיר', partly: 'מעונן חלקית', 'partly-night': 'מעונן חלקית', cloud: 'מעונן', fog: 'ערפל', drizzle: 'טפטוף', rain: 'גשם', snow: 'שלג', storm: 'סופת רעמים' };
+/** סמל בקו למזג האוויר, צבוע לפי הסוג ועם תיאור לקורא מסך */
+export function wxIconEl(code: number | null, night: boolean, size = 22): Node {
+  const k = wxKind(code, night);
+  if (!k) return document.createTextNode('·');
+  const el = icon(`wx-${k}`, size);
+  el.classList.add('wxi', `wxi-${k}`);
+  el.removeAttribute('aria-hidden'); el.setAttribute('role', 'img'); el.setAttribute('aria-label', WX_NAMES[k]);
+  return el;
 }
 
 /** צבע רקע לטמפרטורה: כחול בקור, ירוק במתון, אדום בחום */
@@ -142,7 +154,7 @@ function body(w: PointWx, label: string, now: number, compare: boolean, setCompa
     if (i > 0 && lp.h === 0) c.classList.add('daystart');
     return c;
   });
-  const td = (text: string, bg = 'transparent', cls = '') => h('td', { class: cls, style: bg === 'transparent' ? '' : `background:${bg};color:#111` }, text);
+  const td = (text: string | Node, bg = 'transparent', cls = '') => h('td', { class: cls, style: bg === 'transparent' ? '' : bg.startsWith('rgba') ? `background:${bg}` : `background:${bg};color:#111` }, text);
   const line = (label: string, fn: (r: PointAssessment, i: number) => HTMLElement) => h('tr', {}, h('th', {}, label), ...cells(fn));
   const models = w.forecast.models;
   const short = (m: string) => (/ecmwf/.test(m) ? 'ECMWF' : /gfs/.test(m) ? 'GFS' : /icon/.test(m) ? 'ICON' : modelLabel(m));
@@ -163,7 +175,7 @@ function body(w: PointWx, label: string, now: number, compare: boolean, setCompa
   });
   return h('div', {}, head, savedNote,
     cur.missing ? h('div', { class: 'note' }, 'אין נתון לשעה הנוכחית.') : h('div', { class: 'wx-now' },
-      h('span', { class: 'ico' }, wxIcon(w.codes[0], isNight(cur.arriveUtc, w.lat, w.lon))),
+      h('span', { class: 'ico' }, wxIconEl(w.codes[0], isNight(cur.arriveUtc, w.lat, w.lon), 34)),
       h('span', { class: 'big' }, num(`${v(cur.temp.median)}°`)),
       h('span', {}, 'מרגיש ', num(`${v(cur.windChill.median ?? cur.temp.median)}°`), ' · רוח ', num(v(cur.wind.median)), '/', num(v(cur.gust.median)), ' קמ"ש',
         cur.windDir != null ? ` מ${windDirName(cur.windDir)}` : '', ' · UV ', num(v(cur.uv.median)))),
@@ -173,7 +185,7 @@ function body(w: PointWx, label: string, now: number, compare: boolean, setCompa
     h('div', { class: 'wx-strip', tabindex: '0', 'aria-label': 'תחזית שעתית ל-48 שעות, נגללת לצדדים' }, h('table', {},
       h('tr', { class: 'day' }, h('th', {}, ''), ...cells((r, i) => td(firstOfDay(i) ? dayName(r.arriveUtc, w.tz) : '', 'transparent', 'dayname'))),
       line('שעה', (r, i) => td(i === 0 ? 'עכשיו' : String(localParts(r.arriveUtc, w.tz).h), 'transparent', i === 0 ? 'nowcol' : '')),
-      line('', (r, i) => td(r.missing ? '·' : wxIcon(w.codes[i], isNight(r.arriveUtc, w.lat, w.lon)), 'transparent', 'ico')),
+      line('', (r, i) => td(r.missing ? '·' : wxIconEl(w.codes[i], isNight(r.arriveUtc, w.lat, w.lon)), 'transparent', 'ico')),
       ...(compare ? [
         ...perModel('טמפ׳', (r, m) => td(v(r.temp.byModel[m] ?? null), tempColor(r.temp.byModel[m] ?? null))),
         ...perModel('גשם', (r, m) => { const x = r.precip.byModel[m] ?? null; return td(x == null ? '—' : x > 0 ? v(x, 1) : '', shade(x, 5, '40,120,255')); }),

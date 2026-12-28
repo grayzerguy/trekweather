@@ -70,12 +70,12 @@ describe('point weather', () => {
   });
 });
 
-import { tempColor, wxIcon } from '../src/pointwx';
+import { tempColor, wxKind } from '../src/pointwx';
 describe('hourly strip helpers', () => {
   it('maps WMO codes to icons, with night variants only for clear skies', () => {
-    expect(wxIcon(0, false)).toBe('☀️'); expect(wxIcon(0, true)).toBe('🌙');
-    expect(wxIcon(3, true)).toBe('☁️'); expect(wxIcon(63, false)).toBe('🌧');
-    expect(wxIcon(73, false)).toBe('🌨'); expect(wxIcon(96, true)).toBe('⛈'); expect(wxIcon(null, false)).toBe('·');
+    expect(wxKind(0, false)).toBe('sun'); expect(wxKind(0, true)).toBe('moon');
+    expect(wxKind(3, true)).toBe('cloud'); expect(wxKind(63, false)).toBe('rain'); expect(wxKind(2, true)).toBe('partly-night'); expect(wxKind(53, false)).toBe('drizzle');
+    expect(wxKind(73, false)).toBe('snow'); expect(wxKind(96, true)).toBe('storm'); expect(wxKind(null, false)).toBeNull();
   });
   it('colours temperature from blue (cold) to red (hot)', () => {
     const hue = (t: number) => Number(/hsl\((\d+)/.exec(tempColor(t))![1]);
