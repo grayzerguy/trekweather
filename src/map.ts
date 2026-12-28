@@ -147,6 +147,8 @@ export interface RouteMap {
   center(): [number, number];
   /** שכבת רדאר גשם. null מסיר אותה. */
   setRadar(r: RadarView | null): void;
+  /** תווית קטנה על המפה שמראה שהרדאר דולק ומאיזו שעה התמונה. null מסיר אותה. */
+  setRadarLabel(text: string | null, warn?: boolean): void;
   /** טיוטת מסלול בתכנון: הקו ונקודות העיגון, [lon, lat] */
   setDraft(line: [number, number][], anchors: [number, number][]): void;
   /** שטחים שמסומנים כצבאיים ב-OpenStreetMap, מתוך אריחי המפה שנטענו כרגע בלבד */
@@ -716,6 +718,14 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     center() {
       const c = map.getCenter();
       return [c.lat, c.lng];
+    },
+    setRadarLabel(text, warn = false) {
+      const box = map.getContainer();
+      let el = box.querySelector<HTMLElement>('.radar-tag');
+      if (text == null) { el?.remove(); return; }
+      if (!el) { el = document.createElement('div'); el.className = 'radar-tag'; el.setAttribute('role', 'status'); box.append(el); }
+      el.textContent = text;
+      el.classList.toggle('warn', warn);
     },
     setRadar(r) {
       radar = r;

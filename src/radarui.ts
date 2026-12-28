@@ -64,8 +64,13 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
     const map = getMap();
     if (!map) return;
     const fr = frames();
-    if (!on || !data || fr.length === 0) return map.setRadar(null);
+    if (!on || !data || fr.length === 0) { map.setRadarLabel(null); return map.setRadar(null); }
     const p = PROVIDERS[data.provider];
+    {
+      const f = fr[idx], last = fr[lastIdx()];
+      const stale = Date.now() - last.time > (mode === 'rain' ? RADAR_STALE_MS : CLOUD_STALE_MS);
+      map.setRadarLabel(`${mode === 'rain' ? 'רדאר' : 'עננים'} ${clock(f.time, tz)}${f.nowcast ? ' · תחזית ניסיונית' : stale ? ' · תמונה ישנה' : ''}`, !!f.nowcast || stale);
+    }
     map.setRadar(mode === 'rain'
       ? { frames: fr.map((f) => tileUrl(data!, f)), index: idx, preload: anim != null, maxzoom: p.maxzoom, coverage: cov ? coverageUrl(data.provider) : null, opacity: 0.75, nearFade: 0.35 }
       : { frames: fr.map((f) => cloudUrl(data!, f)), index: idx, preload: anim != null, maxzoom: CLOUD_MAXZOOM, coverage: null, opacity: 0.6, nearFade: 0 });
@@ -182,5 +187,5 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
       h('div', { class: 'muted small' }, 'מקור: ', h('a', { href: p.creditUrl, target: '_blank', rel: 'noopener' }, p.credit), mode === 'clouds' ? ' (תמונת לוויין: NOAA GMGSI). ' : '. ', `${p.about} רדאר מחמיץ גשם מאחורי הרים ובקרבת הקרקע; שטח נקי בתמונה אינו הבטחה שאין גשם.`));
   }
   render();
-  return { el, dispose() { if (timer != null) clearInterval(timer); timer = null; stop(); getMap()?.setRadar(null); } };
+  return { el, dispose() { if (timer != null) clearInterval(timer); timer = null; stop(); getMap()?.setRadarLabel(null); getMap()?.setRadar(null); } };
 }

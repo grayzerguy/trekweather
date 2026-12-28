@@ -284,3 +284,8 @@ svg.ic { flex: none; display: block; }
 .withic { display: inline-flex; align-items: center; gap: 6px; }
 .nav-rec .withic svg { color: var(--l3); }
 .tile svg.ic { opacity: 0.9; }
+
+/* תווית "רדאר דולק" על המפה */
+.radar-tag { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); direction: rtl; z-index: 2; pointer-events: none; background: rgba(20,24,29,.82); color: #fff; font-size: 0.85rem; font-weight: 700; padding: 4px 12px; border-radius: 999px; white-space: nowrap; box-shadow: 0 1px 6px rgba(0,0,0,.3); font-variant-numeric: tabular-nums; }
+.radar-tag.warn { background: #b45309; }
+.nav .radar-tag { top: auto; bottom: calc(env(safe-area-inset-bottom) + 108px); }
