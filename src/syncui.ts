@@ -87,6 +87,11 @@ export function syncSettingsCard(): HTMLElement {
       h('div', { class: 'row', style: 'margin-top:8px' },
         h('button', { class: 'primary grow', onclick: () => { const u = normalizeUrl(url.value); if (!u) return say('err', 'כתובת לא תקינה. היא צריכה להסתיים ב-workers.dev.'); void connect({ url: u, key: pendingKey! }); } }, 'שמור ובדוק חיבור'),
         h('button', { onclick: () => { mode = 'idle'; set(msg); render(); } }, 'בטל')),
+      h('div', { class: 'row', style: 'margin-top:6px' },
+        h('button', { class: 'small', onclick: async () => {
+          if (!confirm('ליצור מפתח חדש? הערך של SYNC_TOKEN ישתנה, וצריך יהיה להזין את הערך החדש ב-Cloudflare.')) return;
+          pendingKey = newMasterKey(); await putKv(PENDING, pendingKey); say('note', 'נוצר מפתח חדש. העתק את הערך החדש של SYNC_TOKEN ל-Cloudflare.'); void render();
+        } }, 'צור מפתח חדש')),
     ];
   }
 
