@@ -82,7 +82,9 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
         : `באזור המפה לא נחזית סופת רעמים בשעתיים הקרובות (${th.checked} נקודות, נבדק ב-${clock(th.fetchedAt, tz)}). תחזית יכולה להחמיץ סופה.`) : null,
       h('div', { class: 'muted small' }, 'הברק מסמן תחזית של מודל, לא ברק שנמדד. רק סופת רעמים מסומנת, לא גשם רגיל. מקור: Open-Meteo. ',
         c ? h('a', { href: windyThunderUrl(c[0], c[1]), target: '_blank', rel: 'noopener' }, 'ברקים חיים ב-Windy.com') : null),
-      h('div', { class: 'row', style: 'gap:6px' }, h('button', { class: 'small', disabled: thBusy, onclick: () => void loadThunder() }, thBusy ? 'בודק…' : 'בדוק שוב לאזור המפה')));
+      h('div', { class: 'row', style: 'gap:6px' }, h('button', { class: 'small', disabled: thBusy, onclick: () => void loadThunder() }, thBusy ? 'בודק…' : 'בדוק שוב לאזור המפה'),
+        h('button', { class: 'small', onclick: () => { void audio?.resume(); rumble(); try { navigator.vibrate?.([300, 150, 300]); } catch { /* אין רטט */ } } }, 'נסה צליל')),
+      !audio ? h('div', { class: 'muted small' }, 'הדפדפן לא מאפשר להשמיע צליל, ולכן ההתראה תהיה הודעה בלבד.') : null);
   }
 
   const frames = (): Frame[] => (!data ? [] : mode === 'rain' ? data.frames : data.clouds);
