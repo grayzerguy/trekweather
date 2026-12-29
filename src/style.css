@@ -348,3 +348,9 @@ ol.steps li { margin-bottom: 4px; }
 .map-wx { margin-top: -4px; }
 .map-wx .radar { margin: 6px 0 0; }
 .radar-legend.cloud i { background: linear-gradient(to left, rgba(96,112,140,.55), #60708c, #aab4c6, #fff); border: 1px solid var(--line); }
+
+/* סופות רעמים לפי תחזית */
+.thunder { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.thunder-mark { width: 34px; height: 34px; border-radius: 50%; background: rgba(20,24,29,.82); border: 2px dashed #ffd60a; display: flex; align-items: center; justify-content: center; animation: thunder-pulse 1.8s ease-in-out infinite; }
+@keyframes thunder-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,214,10,.55); } 50% { box-shadow: 0 0 0 9px rgba(255,214,10,0); } }
+@media (prefers-reduced-motion: reduce) { .thunder-mark { animation: none; } }

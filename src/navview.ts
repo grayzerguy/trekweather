@@ -69,7 +69,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
 
   let map: RouteMap | null = null;
   let disposed = false;
-  const radarCtl = radarControl(() => map, tz, { get: () => settings.radarSource ?? 'auto', set: (v) => { settings.radarSource = v; save(); } });
+  const radarCtl = radarControl(() => map, tz, { get: () => settings.radarSource ?? 'auto', set: (v) => { settings.radarSource = v; save(); } }, () => (fix && !suspect ? [fix.lat, fix.lon] : null));
   let watchId: number | null = null;
   let fix: GpsFix | null = null;
   let near: RouteFix | null = null;

@@ -4,13 +4,14 @@ import { h, set } from './dom';
 import { CLOUD_MAXZOOM, CLOUD_STALE_MS, cloudUrl, coverageUrl, dirName, loadRadar, parseWind, probeUrl, PROVIDERS, RADAR_STALE_MS, RadarError, rainFraction, tileUrl, windUrl, type Frame, type ProviderId, type RadarData, type SteeringWind } from './radar';
 import { windyUrl } from './share';
 import type { RouteMap } from './map';
+import { gridPoints, padBounds, parseThunder, thunderUrl, windyThunderUrl, type ThunderResult } from './thunder';
 
 export interface RadarCtl { el: HTMLElement; dispose(): void }
 
 const clock = (t: number, tz: string) => new Intl.DateTimeFormat('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(t);
 const FRAME_MS = 700, MAX_LOOPS = 10;
 
-export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { get(): string; set(v: string): void }): RadarCtl {
+export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { get(): string; set(v: string): void }, getFix: () => [number, number] | null = () => null): RadarCtl {
   const el = h('div', { class: 'radar' });
   let on = false, busy = false, data: RadarData | null = null, idx = 0, cov = false, err = '';
   let mode: 'rain' | 'clouds' = 'rain';
@@ -21,6 +22,68 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
   let wind: SteeringWind | null = null, windErr = '', windAt: [number, number] | null = null;
   /** האם יש גשם בתמונה באזור המפה: null = לא נבדק או נכשל */
   let rain: { key: string; frac: number | null } | null = null;
+
+  // ---- סופות רעמים לפי תחזית ----
+  let thOn = false, thBusy = false, thErr = '', th: ThunderResult | null = null, thTimer: number | null = null, thAlerted = false, audio: AudioContext | null = null;
+  /** רעם קצר מסונתז: רעש מסונן שדועך. בלי קובץ קול. */
+  function rumble() {
+    try {
+      if (!audio) return;
+      const len = Math.floor(audio.sampleRate * 1.6), buf = audio.createBuffer(1, len, audio.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+      const src = audio.createBufferSource(), lp = audio.createBiquadFilter(), g = audio.createGain();
+      src.buffer = buf; lp.type = 'lowpass'; lp.frequency.value = 220; g.gain.value = 0.9;
+      src.connect(lp).connect(g).connect(audio.destination); src.start();
+    } catch { /* בלי קול */ }
+  }
+  async function loadThunder() {
+    const map = getMap();
+    if (!thOn || !map || thBusy) return;
+    thBusy = true; thErr = ''; render();
+    try {
+      if (navigator.onLine === false) throw new Error('אין רשת');
+      const fix = getFix();
+      const pts = [...(fix ? [{ lat: +fix[0].toFixed(2), lon: +fix[1].toFixed(2) }] : []), ...gridPoints(padBounds(map.bounds()), 5)];
+      const res = await fetch(thunderUrl(pts));
+      if (!res.ok) throw new Error(res.status === 429 ? 'מכסת הקריאות ל-Open-Meteo מוצתה' : `HTTP ${res.status}`);
+      th = parseThunder(await res.json(), pts, fix ? 0 : -1, Date.now());
+      if (!thOn) return;
+      map.setThunder(th.hits.map((x) => ({ lat: x.lat, lon: x.lon, label: `תחזית: סופת רעמים${x.hail ? ' עם ברד' : ''} סביב ${clock(x.time, tz)}` })));
+      if (th.own && !thAlerted) { thAlerted = true; rumble(); try { navigator.vibrate?.([300, 150, 300]); } catch { /* אין רטט */ } }
+      if (!th.own) thAlerted = false;
+    } catch (e) {
+      th = null; getMap()?.setThunder([]);
+      thErr = `תחזית סופות הרעמים לא נטענה (${(e as Error).message || 'אין חיבור'}). זה אינו אומר שאין סופות.`;
+    }
+    thBusy = false; render();
+  }
+  function toggleThunder(v: boolean) {
+    thOn = v;
+    if (thTimer != null) { clearInterval(thTimer); thTimer = null; }
+    if (v) {
+      try { audio = audio ?? new (window.AudioContext || (window as any).webkitAudioContext)(); void audio.resume(); } catch { audio = null; }
+      void loadThunder();
+      thTimer = window.setInterval(() => { if (!document.hidden) void loadThunder(); }, 15 * 60000);
+    } else { th = null; thErr = ''; thAlerted = false; getMap()?.setThunder([]); render(); }
+  }
+  function thunderBox(): HTMLElement {
+    const sw = h('input', { type: 'checkbox' }) as HTMLInputElement;
+    sw.checked = thOn;
+    sw.addEventListener('change', () => toggleThunder(sw.checked));
+    const head = h('div', { class: 'toggles' }, h('label', {}, sw, h('b', {}, 'סופות רעמים (תחזית)')));
+    if (!thOn) return h('div', { class: 'thunder' }, head);
+    const c = getMap()?.center();
+    return h('div', { class: 'thunder' }, head,
+      thBusy && !th ? h('span', { class: 'muted small' }, 'טוען…') : null,
+      thErr ? h('div', { class: 'err', role: 'alert' }, thErr) : null,
+      th?.own ? h('div', { class: 'nav-wx lv3', role: 'alert' }, h('b', {}, `במיקום שלך נחזית סופת רעמים${th.own.hail ? ' עם ברד' : ''} סביב ${clock(th.own.time, tz)}.`), ' התרחק מרכסים, מעצים בודדים וממים.') : null,
+      th ? h('div', {}, th.hits.length
+        ? `סופת רעמים נחזית בשעתיים הקרובות ב-${th.hits.length} מתוך ${th.checked} נקודות באזור המפה. הן מסומנות בברק; התרחק במפה אם אינך רואה אותן.`
+        : `באזור המפה לא נחזית סופת רעמים בשעתיים הקרובות (${th.checked} נקודות, נבדק ב-${clock(th.fetchedAt, tz)}). תחזית יכולה להחמיץ סופה.`) : null,
+      h('div', { class: 'muted small' }, 'הברק מסמן תחזית של מודל, לא ברק שנמדד. רק סופת רעמים מסומנת, לא גשם רגיל. מקור: Open-Meteo. ',
+        c ? h('a', { href: windyThunderUrl(c[0], c[1]), target: '_blank', rel: 'noopener' }, 'ברקים חיים ב-Windy.com') : null),
+      h('div', { class: 'row', style: 'gap:6px' }, h('button', { class: 'small', disabled: thBusy, onclick: () => void loadThunder() }, thBusy ? 'בודק…' : 'בדוק שוב לאזור המפה')));
+  }
 
   const frames = (): Frame[] => (!data ? [] : mode === 'rain' ? data.frames : data.clouds);
   const lastIdx = () => (mode === 'rain' ? data!.latest : frames().length - 1);
@@ -157,9 +220,9 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
     sw.checked = on;
     sw.addEventListener('change', () => toggle(sw.checked));
     const head = h('div', { class: 'toggles' }, h('label', {}, sw, h('b', {}, 'רדאר גשם ולוויין')));
-    if (!on) return set(el, head);
-    if (busy && !data) return set(el, head, h('span', { class: 'muted small' }, 'טוען…'));
-    if (!data) return set(el, head, h('div', { class: 'err', role: 'alert' }, err), h('button', { class: 'small', onclick: () => void load() }, 'נסה שוב'));
+    if (!on) return set(el, head, thunderBox());
+    if (busy && !data) return set(el, head, h('span', { class: 'muted small' }, 'טוען…'), thunderBox());
+    if (!data) return set(el, head, h('div', { class: 'err', role: 'alert' }, err), h('button', { class: 'small', onclick: () => void load() }, 'נסה שוב'), thunderBox());
     const p = PROVIDERS[data.provider];
     const fr = frames();
     const f = fr[idx], last = fr[lastIdx()];
@@ -210,8 +273,9 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
       data.fallbackReason ? h('div', { class: 'note' }, `מוצג ${p.name} כגיבוי. ${data.fallbackReason}`) : null,
       err ? h('div', { class: 'err' }, err) : null,
       more,
+      thunderBox(),
       h('div', { class: 'muted small' }, 'מקור: ', h('a', { href: p.creditUrl, target: '_blank', rel: 'noopener' }, p.credit), mode === 'clouds' ? ' (תמונת לוויין: NOAA GMGSI). ' : '. ', 'שטח נקי בתמונה אינו הבטחה שאין גשם.'));
   }
   render();
-  return { el, dispose() { if (timer != null) clearInterval(timer); timer = null; stop(); getMap()?.setRadarLabel(null); getMap()?.setRadar(null); } };
+  return { el, dispose() { if (timer != null) clearInterval(timer); timer = null; stop(); if (thTimer != null) clearInterval(thTimer); thTimer = null; getMap()?.setThunder([]); getMap()?.setRadarLabel(null); getMap()?.setRadar(null); } };
 }

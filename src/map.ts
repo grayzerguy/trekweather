@@ -155,6 +155,10 @@ export interface RouteMap {
   setTrack(lat: number[], lon: number[]): void;
   /** מרכז התצוגה הנוכחית: [lat, lon] */
   center(): [number, number];
+  /** גבולות התצוגה: [מערב, דרום, מזרח, צפון] */
+  bounds(): [number, number, number, number];
+  /** סמלי ברק בנקודות שבהן נחזית סופת רעמים. רשימה ריקה מסירה אותם. */
+  setThunder(pts: { lat: number; lon: number; label: string }[]): void;
   /** שכבת רדאר גשם. null מסיר אותה. */
   setRadar(r: RadarView | null): void;
   /** תווית קטנה על המפה שמראה שהרדאר דולק ומאיזו שעה התמונה. null מסיר אותה. */
@@ -517,6 +521,7 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
   };
   let radar: RadarView | null = null;
   let radarSeq = 0;
+  let thunderMarkers: maplibregl.Marker[] = [];
   let radarKey = '';
   let radarCov: string | null = null;
   let radarOver: string | null = null;
@@ -749,6 +754,16 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     center() {
       const c = map.getCenter();
       return [c.lat, c.lng];
+    },
+    bounds() { const b = map.getBounds(); return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]; },
+    setThunder(pts) {
+      for (const m of thunderMarkers) m.remove();
+      thunderMarkers = pts.map((p) => {
+        const el = document.createElement('div');
+        el.className = 'thunder-mark'; el.setAttribute('role', 'img'); el.setAttribute('aria-label', p.label); el.title = p.label;
+        el.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M13 2 5 13.5h5.5L9.5 22 19 9.5h-6z" fill="#ffd60a" stroke="#111418" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+        return new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).addTo(map);
+      });
     },
     setRadarLabel(text, warn = false) {
       const box = map.getContainer();
