@@ -11,7 +11,7 @@ import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import { cachedFetch, freshJson } from './mapcache';
 import { slopeRgba, type Dem } from './terrain';
 import { darkPaint, keepsColors } from './darkmap';
-import { blurRgba } from './smooth';
+import { blurRgba, enhanceCloud } from './smooth';
 import { placesGeoJson } from './places';
 import { loadAllPlaces } from './searchui';
 import { DEM_MAXZOOM, DEM_MINZOOM, DEM_TILES, STYLE_URL } from './offline';
@@ -75,8 +75,8 @@ function setupProtocols() {
     return { data: await blob.arrayBuffer() };
   });
   // רדאר מוחלק: מורידים את האריח, מטשטשים מעט ומחזירים PNG. בכל תקלה מוחזר האריח המקורי.
-  maplibregl.addProtocol('twsmooth', async (params, abort) => {
-    const res = await fetch(params.url.replace(/^twsmooth:\/\//, ''), { signal: abort.signal });
+  const smoothTile = (cloud: boolean) => async (params: { url: string }, abort: AbortController) => {
+    const res = await fetch(params.url.replace(/^tw(smooth|cloud):\/\//, ''), { signal: abort.signal });
     if (!res.ok) throw new Error(`radar tile ${res.status}`);
     const raw = await res.arrayBuffer();
     try {
@@ -90,13 +90,17 @@ function setupProtocols() {
       let any = false;
       for (let i = 3; i < img.data.length; i += 4) if (img.data[i]) { any = true; break; }
       if (!any) return { data: raw };
+      if (cloud) enhanceCloud(img.data);
       g.putImageData(new ImageData(blurRgba(img.data, c.width, c.height) as any, c.width, c.height), 0, 0);
       const blob = await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('png'))), 'image/png'));
       return { data: await blob.arrayBuffer() };
     } catch {
       return { data: raw };
     }
-  });
+  };
+  maplibregl.addProtocol('twsmooth', smoothTile(false));
+  // תמונת לוויין: מובהרת ואז מוחלקת
+  maplibregl.addProtocol('twcloud', smoothTile(true));
   maplibregl.addProtocol(dem.sharedDemProtocolId, dem.sharedDemProtocolV4);
   maplibregl.addProtocol(dem.contourProtocolId, dem.contourProtocolV4);
 }
@@ -122,7 +126,9 @@ export interface Position {
 /** שכבת רדאר או עננים: רשימת תמונות, איזו מוצגת, והאם לטעון את כולן מראש להנפשה */
 export interface RadarView { frames: string[]; index: number; preload: boolean; maxzoom: number; coverage: string | null; opacity: number;
   /** מכפיל האטימות בזום קרוב (מזום 12.5 ומעלה), כדי שהשכבה לא תסתיר את המסלול בזמן ניווט. 0 = נעלמת, 1 = ללא שינוי. */
-  nearFade?: number }
+  nearFade?: number;
+  /** תמונת לוויין: מובהרת במכשיר, כי במקור היא אפורה ושקופה */
+  cloud?: boolean }
 
 /** על מה עובר שביל מסומן, לפי התכונה on שבאריחי השבילים: דרך עפר לרכב (track), כביש או דרך סלולה (road), או שביל הליכה */
 const ON_TRACK: any = ['==', ['get', 'on'], 'track'];
@@ -530,7 +536,7 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
       if (i !== radar!.index && !radar!.preload) return;
       if (radarLayers.has(url)) return;
       const id = `radar-img-${++radarSeq}`;
-      map.addSource(id, { type: 'raster', tiles: ['twsmooth://' + url], tileSize: 256, maxzoom: radar!.maxzoom });
+      map.addSource(id, { type: 'raster', tiles: [(radar!.cloud ? 'twcloud://' : 'twsmooth://') + url], tileSize: 256, maxzoom: radar!.maxzoom });
       map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': 0, 'raster-fade-duration': 0 } }, before);
       radarLayers.set(url, id);
     });

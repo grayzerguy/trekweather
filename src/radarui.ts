@@ -75,7 +75,7 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
     }
     map.setRadar(mode === 'rain'
       ? { frames: fr.map((f) => tileUrl(data!, f)), index: idx, preload: anim != null, maxzoom: p.maxzoom, coverage: cov ? coverageUrl(data.provider) : null, opacity: 0.75, nearFade: 0.35 }
-      : { frames: fr.map((f) => cloudUrl(data!, f)), index: idx, preload: anim != null, maxzoom: CLOUD_MAXZOOM, coverage: null, opacity: 0.6, nearFade: 0 });
+      : { frames: fr.map((f) => cloudUrl(data!, f)), index: idx, preload: anim != null, maxzoom: CLOUD_MAXZOOM, coverage: null, opacity: 0.85, nearFade: 0, cloud: true });
     void probe();
   };
   const order = (): ProviderId[] => (pref.get() === 'rainviewer' ? ['rainviewer'] : pref.get() === 'librewxr' ? ['librewxr'] : ['librewxr', 'rainviewer']);

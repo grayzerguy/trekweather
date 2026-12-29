@@ -31,3 +31,15 @@ describe('radar smoothing', () => {
     expect(c[3]).toBe(255);
   });
 });
+
+import { enhanceCloud } from '../src/smooth';
+describe('satellite cloud enhancement', () => {
+  it('whitens and thickens clouds, removes faint haze, and leaves empty pixels alone', () => {
+    const px = new Uint8ClampedArray([137, 137, 137, 170, 100, 100, 100, 70, 90, 90, 90, 8, 0, 0, 0, 0]);
+    enhanceCloud(px);
+    expect([...px.slice(0, 4)]).toEqual([232, 232, 232, 255]);
+    expect(px[7]).toBeGreaterThan(100); expect(px[7]).toBeLessThan(160); expect(px[4]).toBeGreaterThan(200);
+    expect(px[11]).toBe(0);
+    expect([...px.slice(12, 16)]).toEqual([0, 0, 0, 0]);
+  });
+});

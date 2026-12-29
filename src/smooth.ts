@@ -33,3 +33,21 @@ export function blurRgba(src: Uint8ClampedArray, w: number, h: number): Uint8Cla
   }
   return out;
 }
+
+/**
+ * הבהרת תמונת לוויין: האריחים מגיעים אפורים ושקופים למחצה (שקיפות עד כ-65%), ולכן כמעט לא נראים על המפה.
+ * כאן העננים הופכים ללבנים ואטומים יותר, ואובך דק מאוד מוסר כדי שלא יכסה את כל המפה. משנה את המערך במקום.
+ */
+export function enhanceCloud(px: Uint8ClampedArray): Uint8ClampedArray {
+  const FLOOR = 12, TOP = 170;
+  for (let i = 0; i < px.length; i += 4) {
+    const a = px[i + 3];
+    if (a === 0) continue;
+    const t = Math.min(1, Math.max(0, a - FLOOR) / (TOP - FLOOR));
+    const luma = (px[i] + px[i + 1] + px[i + 2]) / 3;
+    const v = Math.min(255, 150 + luma * 0.6);
+    px[i] = px[i + 1] = px[i + 2] = v;
+    px[i + 3] = Math.round(255 * Math.pow(t, 0.75));
+  }
+  return px;
+}

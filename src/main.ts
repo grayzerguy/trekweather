@@ -38,7 +38,7 @@ import { indexAtDistance } from './geo';
 import { snapshot } from './planning';
 import { fetchAir } from './airq';
 
-const VERSION = '1.6.0';
+const VERSION = '1.6.2';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -301,6 +301,18 @@ async function viewTrip(id: string) {
   const offBox = h('div', { class: 'card' });
   const gpsBox = h('div', { class: 'card' });
   const mapEl = h('div', { id: 'map', dir: 'ltr' });
+  // כפתור מזג האוויר על המפה פותח מתחתיה את חלונית הרדאר והלוויין, כמו במסך הניווט. החלונית מתחת למפה ולא מעליה, כי המפה כאן קטנה.
+  const wxPanel = h('div', { class: 'card map-wx hidden' });
+  const wxMapBtn = h('button', { class: 'fab map-wx-btn', 'aria-label': 'רדאר ולוויין במפה', 'aria-expanded': 'false', onclick: () => showWxPanel(wxPanel.classList.contains('hidden')) }, icon('weather', 26));
+  function showWxPanel(open: boolean) {
+    wxPanel.classList.toggle('hidden', !open);
+    wxMapBtn.classList.toggle('on', open);
+    wxMapBtn.setAttribute('aria-expanded', String(open));
+  }
+  wxPanel.append(
+    h('div', { class: 'panel-head' }, h('b', {}, 'מזג אוויר במפה'), h('button', { class: 'x', 'aria-label': 'סגור', onclick: () => showWxPanel(false) }, icon('close', 20))),
+    radarCtl.el);
+  const mapWrap = h('div', { class: 'map-wrap' }, mapEl, wxMapBtn);
   const statsBox = h('div', { class: 'card' });
   const canvas = h('canvas', { class: 'profile', role: 'img', 'aria-label': 'פרופיל גובה של המסלול' });
   const readout = h('div', { class: 'readout' }, 'גע בפרופיל כדי לראות גובה ושעת הגעה בנקודה.');
@@ -904,7 +916,7 @@ async function viewTrip(id: string) {
       } }, 'מחק טיול'));
   const panes: { id: string; label: string; el: HTMLElement }[] = [
     { id: 'route', label: 'מסלול', el: h('div', { class: 'tabpane' },
-      mapNote, mapEl, legend, togglesBox, radarCtl.el, statsBox,
+      mapNote, mapWrap, wxPanel, legend, togglesBox, statsBox,
       h('div', { class: 'card' }, h('h2', {}, 'פרופיל גובה'), canvas, d.hasEle ? effortLegend() : null, readout),
       gpsBox, manageRow) },
     { id: 'wx', label: 'תחזית', el: h('div', { class: 'tabpane' },
