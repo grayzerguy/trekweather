@@ -128,7 +128,9 @@ export interface RadarView { frames: string[]; index: number; preload: boolean; 
   /** מכפיל האטימות בזום קרוב (מזום 12.5 ומעלה), כדי שהשכבה לא תסתיר את המסלול בזמן ניווט. 0 = נעלמת, 1 = ללא שינוי. */
   nearFade?: number;
   /** תמונת לוויין: מובהרת במכשיר, כי במקור היא אפורה ושקופה */
-  cloud?: boolean }
+  cloud?: boolean;
+  /** אריחי גשם מהרדאר שמצוירים מעל תמונת הלוויין, או null */
+  overlay?: string | null; overlayMaxzoom?: number }
 
 /** על מה עובר שביל מסומן, לפי התכונה on שבאריחי השבילים: דרך עפר לרכב (track), כביש או דרך סלולה (road), או שביל הליכה */
 const ON_TRACK: any = ['==', ['get', 'on'], 'track'];
@@ -517,12 +519,14 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
   let radarSeq = 0;
   let radarKey = '';
   let radarCov: string | null = null;
+  let radarOver: string | null = null;
   const radarLayers = new Map<string, string>(); // כתובת אריחים -> מזהה שכבה
   const dropRadar = (id: string) => { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); };
   const applyRadar = () => {
     const key = radar ? `${radar.maxzoom}|${radar.frames.join('|')}` : '';
     if (key !== radarKey) { for (const id of radarLayers.values()) dropRadar(id); radarLayers.clear(); radarKey = key; }
     if (radarCov && radarCov !== radar?.coverage) { dropRadar('radar-cov'); radarCov = null; }
+    if (radarOver && radarOver !== (radar?.overlay ?? null)) { dropRadar('radar-over'); radarOver = null; }
     if (!radar) return;
     // מתחת לשבילים ולכיתוב, מעל הרקע והתבליט
     const before = ['hike-trail-case', 'trails-case'].find((id) => map.getLayer(id)) ?? map.getStyle().layers?.find((l) => l.type === 'symbol')?.id;
@@ -540,6 +544,13 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
       map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': 0, 'raster-fade-duration': 0 } }, before);
       radarLayers.set(url, id);
     });
+    if (radar.overlay && !radarOver) {
+      map.addSource('radar-over', { type: 'raster', tiles: ['twsmooth://' + radar.overlay], tileSize: 256, maxzoom: radar.overlayMaxzoom ?? 7 });
+      map.addLayer({ id: 'radar-over', type: 'raster', source: 'radar-over', paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.85, 12.5, 0.3] as any, 'raster-fade-duration': 0 } }, before);
+      radarOver = radar.overlay;
+    }
+    // הגשם תמיד מעל העננים
+    if (radarOver && map.getLayer('radar-over')) map.moveLayer('radar-over', before);
     for (const [url, id] of radarLayers) map.setPaintProperty(id, 'raster-opacity', url === radar.frames[radar.index]
       ? (['interpolate', ['linear'], ['zoom'], 10, radar.opacity, 12.5, radar.opacity * (radar.nearFade ?? 1)] as any) : 0);
   };

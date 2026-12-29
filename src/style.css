@@ -347,3 +347,4 @@ ol.steps li { margin-bottom: 4px; }
 .map-wx-btn { position: absolute; inset-inline-start: 10px; bottom: 22px; z-index: 2; width: 46px; height: 46px; min-height: 46px; }
 .map-wx { margin-top: -4px; }
 .map-wx .radar { margin: 6px 0 0; }
+.radar-legend.cloud i { background: linear-gradient(to left, rgba(96,112,140,.55), #60708c, #aab4c6, #fff); border: 1px solid var(--line); }

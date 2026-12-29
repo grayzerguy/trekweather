@@ -75,8 +75,18 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
     }
     map.setRadar(mode === 'rain'
       ? { frames: fr.map((f) => tileUrl(data!, f)), index: idx, preload: anim != null, maxzoom: p.maxzoom, coverage: cov ? coverageUrl(data.provider) : null, opacity: 0.75, nearFade: 0.35 }
-      : { frames: fr.map((f) => cloudUrl(data!, f)), index: idx, preload: anim != null, maxzoom: CLOUD_MAXZOOM, coverage: null, opacity: 0.85, nearFade: 0, cloud: true });
+      : (() => {
+        const rf = rainNear(fr[idx].time);
+        return { frames: fr.map((f) => cloudUrl(data!, f)), index: idx, preload: anim != null, maxzoom: CLOUD_MAXZOOM, coverage: null, opacity: 0.9, nearFade: 0, cloud: true,
+          overlay: rf ? tileUrl(data!, rf) : null, overlayMaxzoom: p.maxzoom };
+      })());
     void probe();
+  };
+  /** תמונת הרדאר הקרובה בזמן לתמונת הלוויין (עד 40 דקות), כדי לצייר את הגשם מעל העננים. בלי תחזית ניסיונית. */
+  const rainNear = (t: number): Frame | null => {
+    let best: Frame | null = null;
+    for (const f of data!.frames) if (!f.nowcast && Math.abs(f.time - t) <= 40 * 60000 && (!best || Math.abs(f.time - t) < Math.abs(best.time - t))) best = f;
+    return best;
   };
   const order = (): ProviderId[] => (pref.get() === 'rainviewer' ? ['rainviewer'] : pref.get() === 'librewxr' ? ['librewxr'] : ['librewxr', 'rainviewer']);
 
@@ -193,6 +203,10 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
         ? (rain.frac === 0 ? h('div', { class: 'note' }, 'בתמונה הזו אין גשם סביב מרכז המפה (כ-250 ק"מ), ולכן אין צבע על המפה. זה מצב הרדאר, לא הבטחה שלא יירד גשם.')
           : h('div', {}, `יש גשם בתמונה ב-${rain.frac < 0.01 ? 'פחות מ-1' : Math.round(rain.frac * 100)}% מהאזור שסביב מרכז המפה (כ-250 ק"מ). התרחק במפה כדי לראות היכן.`)) : null,
       mode === 'rain' ? h('div', { class: 'radar-legend', 'aria-label': 'מקרא: מחלש לחזק' }, h('span', {}, 'חלש'), h('i', {}), h('span', {}, 'חזק')) : null,
+      mode === 'clouds' ? h('div', { class: 'radar-legend cloud', 'aria-label': 'מקרא עננים: מדק לעבה' }, h('span', {}, 'ענן דק'), h('i', {}), h('span', {}, 'עבה')) : null,
+      mode === 'clouds' ? (rainNear(f.time)
+        ? h('div', {}, h('div', { class: 'small' }, `בצבע: גשם שמדד הרדאר ב-${clock(rainNear(f.time)!.time, tz)}, מצויר מעל העננים.`), h('div', { class: 'radar-legend', 'aria-label': 'מקרא גשם: מחלש לחזק' }, h('span', {}, 'גשם חלש'), h('i', {}), h('span', {}, 'חזק')))
+        : h('div', { class: 'muted small' }, 'לתמונת הלוויין הזו אין תמונת רדאר קרובה בזמן, ולכן הגשם אינו מצויר עליה.')) : null,
       data.fallbackReason ? h('div', { class: 'note' }, `מוצג ${p.name} כגיבוי. ${data.fallbackReason}`) : null,
       err ? h('div', { class: 'err' }, err) : null,
       more,
