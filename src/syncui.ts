@@ -49,6 +49,8 @@ export function syncSettingsCard(): HTMLElement {
   let mode: 'idle' | 'setup' | 'pair' | 'show' = 'idle';
   let cfg: SyncConfig | null = null;
   let pendingKey: string | null = null;
+  /** המשתמש לחץ "בטל" במסך ההקמה: לא חוזרים אליו לבד עד שילחץ שוב "הגדרה ראשונה" */
+  let cancelled = false;
 
   async function connect(next: SyncConfig) {
     say('note', 'בודק חיבור…');
@@ -86,7 +88,7 @@ export function syncSettingsCard(): HTMLElement {
       h('label', {}, h('span', {}, 'כתובת השירות (מופיעה ב-Cloudflare אחרי הפריסה)'), url),
       h('div', { class: 'row', style: 'margin-top:8px' },
         h('button', { class: 'primary grow', onclick: () => { const u = normalizeUrl(url.value); if (!u) return say('err', 'כתובת לא תקינה. היא צריכה להסתיים ב-workers.dev.'); void connect({ url: u, key: pendingKey! }); } }, 'שמור ובדוק חיבור'),
-        h('button', { onclick: () => { mode = 'idle'; set(msg); render(); } }, 'בטל')),
+        h('button', { onclick: () => { cancelled = true; mode = 'idle'; set(msg); render(); } }, 'בטל')),
       h('div', { class: 'row', style: 'margin-top:6px' },
         h('button', { class: 'small', onclick: async () => {
           if (!confirm('ליצור מפתח חדש? הערך של SYNC_TOKEN ישתנה, וצריך יהיה להזין את הערך החדש ב-Cloudflare.')) return;
@@ -127,7 +129,7 @@ export function syncSettingsCard(): HTMLElement {
         let stash = false;
         try { stash = !!sessionStorage.getItem(PAIR_STASH); } catch { /* אין אחסון */ }
         if (stash) mode = 'pair';
-        else if (validMasterKey(await getKv<string>(PENDING).catch(() => undefined))) mode = 'setup';
+        else if (!cancelled && validMasterKey(await getKv<string>(PENDING).catch(() => undefined))) mode = 'setup';
       }
       if (mode === 'setup') return set(body, ...(await setupView()));
       if (mode === 'pair') return set(body, ...pairView());
