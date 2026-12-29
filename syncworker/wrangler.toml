@@ -3,6 +3,8 @@ name = "trekweather-sync"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 workers_dev = true
+# בלי כתובות תצוגה ציבוריות לגרסאות ישנות
+preview_urls = false
 keep_vars = true
 
 # בלי מזהה: wrangler יוצר את ה-KV בפריסה הראשונה
