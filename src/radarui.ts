@@ -8,7 +8,7 @@ import type { RouteMap } from './map';
 export interface RadarCtl { el: HTMLElement; dispose(): void }
 
 const clock = (t: number, tz: string) => new Intl.DateTimeFormat('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(t);
-const FRAME_MS = 700, MAX_LOOPS = 3;
+const FRAME_MS = 700, MAX_LOOPS = 10;
 
 export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { get(): string; set(v: string): void }): RadarCtl {
   const el = h('div', { class: 'radar' });
@@ -16,6 +16,8 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
   let mode: 'rain' | 'clouds' = 'rain';
   let timer: number | null = null;
   let anim: number | null = null, loops = 0;
+  /** ברירת המחדל היא הדמיה; "מצב כרגע" או גרירת המחוון עוברים לתמונה אחת */
+  let wantAnim = true, moreOpen = false;
   let wind: SteeringWind | null = null, windErr = '', windAt: [number, number] | null = null;
   /** האם יש גשם בתמונה באזור המפה: null = לא נבדק או נכשל */
   let rain: { key: string; frac: number | null } | null = null;
@@ -87,7 +89,7 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
     anim = window.setInterval(() => {
       if (document.hidden) return;
       if (idx >= n - 1) {
-        if (++loops >= MAX_LOOPS) { stop(); idx = lastIdx(); apply(); return render(); }
+        if (++loops >= MAX_LOOPS) { stop(); wantAnim = false; idx = lastIdx(); apply(); return render(); }
         idx = Math.max(0, lastIdx() - 11);
       } else idx++;
       apply(); render();
@@ -108,18 +110,20 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
       data = null;
       err = (e instanceof RadarError ? e.message : 'טעינת הרדאר נכשלה: ' + (e as Error).message) + ' אין תמונה להציג, וזה אינו אומר שאין גשם.';
     }
-    busy = false; apply(); render();
+    busy = false;
+    if (data && wantAnim && frames().length >= 2) play(); else { apply(); render(); }
     if (data) void loadWind();
   }
 
   function toggle(v: boolean) {
     on = v;
+    if (v) wantAnim = true;
     if (timer != null) { clearInterval(timer); timer = null; }
     stop();
     if (on) {
       void load();
       // תמונה חדשה כל 10 דקות; מרעננים רק כשהמסך גלוי, בלי הנפשה, ורק אם המשתמש צופה בתמונה האחרונה
-      timer = window.setInterval(() => { if (!document.hidden && anim == null && data && idx === lastIdx()) void load(); }, 10 * 60000);
+      timer = window.setInterval(() => { if (!document.hidden && data && (anim != null || idx === lastIdx())) void load(); }, 10 * 60000);
     } else { data = null; err = ''; apply(); render(); }
   }
 
@@ -142,7 +146,7 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
     const sw = h('input', { type: 'checkbox' }) as HTMLInputElement;
     sw.checked = on;
     sw.addEventListener('change', () => toggle(sw.checked));
-    const head = h('div', { class: 'toggles' }, h('label', {}, sw, h('b', {}, 'רדאר גשם ועננים')));
+    const head = h('div', { class: 'toggles' }, h('label', {}, sw, h('b', {}, 'רדאר גשם ולוויין')));
     if (!on) return set(el, head);
     if (busy && !data) return set(el, head, h('span', { class: 'muted small' }, 'טוען…'));
     if (!data) return set(el, head, h('div', { class: 'err', role: 'alert' }, err), h('button', { class: 'small', onclick: () => void load() }, 'נסה שוב'));
@@ -153,38 +157,46 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
     const ageMin = Math.round((now - last.time) / 60000);
     const stale = now - last.time > (mode === 'rain' ? RADAR_STALE_MS : CLOUD_STALE_MS);
     const slider = h('input', { type: 'range', min: '0', max: String(fr.length - 1), step: '1', value: String(idx), 'aria-label': 'זמן התמונה' }) as HTMLInputElement;
-    slider.addEventListener('input', () => { stop(); idx = +slider.value; apply(); render(); });
+    slider.addEventListener('input', () => { stop(); wantAnim = false; idx = +slider.value; apply(); render(); });
     const covBox = h('input', { type: 'checkbox' }) as HTMLInputElement;
     covBox.checked = cov;
     covBox.addEventListener('change', () => { cov = covBox.checked; apply(); render(); });
     const src = h('select', { 'aria-label': 'מקור הרדאר' }, h('option', { value: 'auto' }, 'אוטומטי'), h('option', { value: 'librewxr' }, 'LibreWXR'), h('option', { value: 'rainviewer' }, 'RainViewer')) as HTMLSelectElement;
     src.value = ['librewxr', 'rainviewer'].includes(pref.get()) ? pref.get() : 'auto';
     src.addEventListener('change', () => { pref.set(src.value); void load(); });
-    const modeBtn = (m: 'rain' | 'clouds', label: string) => h('button', { class: mode === m ? 'primary small' : 'small', 'aria-pressed': String(mode === m), disabled: m === 'clouds' && data!.clouds.length === 0,
-      onclick: () => { if (mode === m) return; stop(); mode = m; idx = lastIdx(); rain = null; apply(); render(); } }, label);
+    const modeBtn = (m: 'rain' | 'clouds', label: string) => h('button', { class: mode === m ? 'on' : '', 'aria-pressed': String(mode === m), disabled: m === 'clouds' && data!.clouds.length === 0,
+      onclick: () => { if (mode === m) return; stop(); mode = m; idx = lastIdx(); rain = null; if (wantAnim && frames().length >= 2) play(); else { apply(); render(); } } }, label);
+    const isNow = anim == null && idx === lastIdx();
+    const more = h('details', { class: 'muted small' }, h('summary', {}, 'רוח, כיסוי, מקור והסברים')) as HTMLDetailsElement;
+    more.open = moreOpen;
+    more.addEventListener('toggle', () => { moreOpen = more.open; });
+    more.append(
+      h('div', {}, mode === 'rain' ? 'בזום קרוב הגשם מוצג שקוף יותר, כדי לא להסתיר את המסלול. התרחק כדי לראות אותו במלואו.' : 'בזום קרוב העננים מוסתרים, כדי לא להסתיר את המסלול. התרחק במפה כדי לראות אותם.'),
+      h('div', {}, mode === 'rain' ? 'ההדמיה מציגה את השעתיים האחרונות ואת התחזית הניסיונית לשעה הקרובה, ונעצרת לבד אחרי עשרה סיבובים.' : 'ההדמיה מציגה את תמונות הלוויין של השעות האחרונות, ונעצרת לבד אחרי עשרה סיבובים. לבן = עננים. התמונה גסה, ולכן היא מועילה במבט רחב. בלילה מוצג ערוץ תת-אדום.'),
+      windLine() ?? '',
+      h('div', { class: 'toggles' }, mode === 'rain' ? h('label', {}, covBox, 'הצג כיסוי רדאר') : null, h('label', {}, 'מקור ', src), h('button', { class: 'small', disabled: busy, onclick: () => { windAt = null; void load(); } }, busy ? 'מרענן…' : 'רענן')),
+      cov && mode === 'rain' ? h('div', {}, p.coverage) : '',
+      h('div', {}, `${p.about} רדאר מחמיץ גשם מאחורי הרים ובקרבת הקרקע.`));
     set(el, head,
-      h('div', { class: 'row', style: 'gap:8px' }, modeBtn('rain', 'גשם (רדאר)'), modeBtn('clouds', 'עננים (לוויין)'),
-        h('button', { class: 'small', disabled: fr.length < 2, onclick: () => { if (anim != null) { stop(); render(); } else play(); } }, anim != null ? [icon('pause', 18), 'עצור'] : [icon('play', 18), 'הנפש'])),
-      data.clouds.length === 0 ? h('div', { class: 'muted small' }, `ל-${p.name} אין תמונות עננים.`) : null,
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'סוג התמונה' }, modeBtn('rain', 'גשם (רדאר)'), modeBtn('clouds', 'לוויין (עננים)')),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'אופן ההצגה' },
+        h('button', { class: anim != null ? 'on' : '', 'aria-pressed': String(anim != null), disabled: fr.length < 2, onclick: () => { wantAnim = true; play(); } }, icon('play', 18), 'הדמיה'),
+        h('button', { class: isNow ? 'on' : '', 'aria-pressed': String(isNow), onclick: () => { stop(); wantAnim = false; idx = lastIdx(); apply(); render(); } }, 'מצב כרגע')),
+      data.clouds.length === 0 ? h('div', { class: 'muted small' }, `ל-${p.name} אין תמונות לוויין.`) : null,
       f.nowcast
-        ? h('div', { class: 'nav-wx lv1' }, h('b', {}, `תחזית ניסיונית ל-${clock(f.time, tz)}`), ` (${Math.round((f.time - last.time) / 60000)} דק' אחרי הצילום האחרון). זו הזזה מחושבת של תמונת הרדאר, לא מדידה.`)
+        ? h('div', { class: 'nav-wx lv1' }, h('b', {}, `תחזית ניסיונית ל-${clock(f.time, tz)}`), ` (${Math.round((f.time - last.time) / 60000)} דק' אחרי הצילום האחרון). הזזה מחושבת של תמונת הרדאר, לא מדידה.`)
         : h('div', {}, h('b', {}, `צולם ב-${clock(f.time, tz)}`), idx === lastIdx() ? ` (לפני ${ageMin} דק')` : ` (${Math.round((last.time - f.time) / 60000)} דק' לפני התמונה האחרונה)`,
-          mode === 'clouds' ? '. תמונת הלוויין מתעדכנת פעם בשעה ומגיעה באיחור.' : ''),
+          mode === 'clouds' ? '. הלוויין מתעדכן פעם בשעה ומגיע באיחור.' : ''),
       stale ? h('div', { class: 'err', role: 'alert' }, `התמונה האחרונה ישנה (${ageMin} דק'). אל תסתמך עליה.`) : null,
       slider,
-      h('div', { class: 'muted small' }, mode === 'rain' ? 'בזום קרוב הגשם מוצג שקוף יותר, כדי לא להסתיר את המסלול. התרחק כדי לראות אותו במלואו.' : 'בזום קרוב העננים מוסתרים, כדי לא להסתיר את המסלול. התרחק במפה כדי לראות אותם.'),
-      anim != null ? h('div', { class: 'muted small' }, mode === 'rain' ? 'מנפיש את השעתיים האחרונות ואת התחזית הניסיונית לשעה הקרובה. ההנפשה נעצרת לבד אחרי שלושה סיבובים.' : 'מנפיש את תמונות הלוויין של השעות האחרונות. ההנפשה נעצרת לבד אחרי שלושה סיבובים.') : null,
       mode === 'rain' && anim == null && rain?.frac != null
-        ? (rain.frac === 0 ? h('div', { class: 'note' }, 'הרדאר נטען, ובתמונה הזו אין גשם באזור שסביב מרכז המפה (כ-250 ק"מ). לכן לא רואים צבע על המפה. זה מצב הרדאר, לא הבטחה שלא ירד גשם.')
+        ? (rain.frac === 0 ? h('div', { class: 'note' }, 'בתמונה הזו אין גשם סביב מרכז המפה (כ-250 ק"מ), ולכן אין צבע על המפה. זה מצב הרדאר, לא הבטחה שלא יירד גשם.')
           : h('div', {}, `יש גשם בתמונה ב-${rain.frac < 0.01 ? 'פחות מ-1' : Math.round(rain.frac * 100)}% מהאזור שסביב מרכז המפה (כ-250 ק"מ). התרחק במפה כדי לראות היכן.`)) : null,
-      mode === 'rain' ? h('div', { class: 'radar-legend', 'aria-label': 'מקרא: מחלש לחזק' }, h('span', {}, 'חלש'), h('i', {}), h('span', {}, 'חזק'))
-        : h('div', { class: 'muted small' }, 'לבן = עננים. התמונה גסה (קילומטרים לפיקסל), ולכן היא מועילה במבט רחב: התרחק במפה. בלילה מוצג ערוץ תת-אדום.'),
-      windLine(),
-      h('div', { class: 'toggles' }, mode === 'rain' ? h('label', {}, covBox, 'הצג כיסוי רדאר') : null, h('label', {}, 'מקור ', src), h('button', { class: 'small', disabled: busy, onclick: () => { windAt = null; void load(); } }, busy ? 'מרענן…' : 'רענן')),
-      cov && mode === 'rain' ? h('div', { class: 'muted small' }, p.coverage) : null,
+      mode === 'rain' ? h('div', { class: 'radar-legend', 'aria-label': 'מקרא: מחלש לחזק' }, h('span', {}, 'חלש'), h('i', {}), h('span', {}, 'חזק')) : null,
       data.fallbackReason ? h('div', { class: 'note' }, `מוצג ${p.name} כגיבוי. ${data.fallbackReason}`) : null,
       err ? h('div', { class: 'err' }, err) : null,
-      h('div', { class: 'muted small' }, 'מקור: ', h('a', { href: p.creditUrl, target: '_blank', rel: 'noopener' }, p.credit), mode === 'clouds' ? ' (תמונת לוויין: NOAA GMGSI). ' : '. ', `${p.about} רדאר מחמיץ גשם מאחורי הרים ובקרבת הקרקע; שטח נקי בתמונה אינו הבטחה שאין גשם.`));
+      more,
+      h('div', { class: 'muted small' }, 'מקור: ', h('a', { href: p.creditUrl, target: '_blank', rel: 'noopener' }, p.credit), mode === 'clouds' ? ' (תמונת לוויין: NOAA GMGSI). ' : '. ', 'שטח נקי בתמונה אינו הבטחה שאין גשם.'));
   }
   render();
   return { el, dispose() { if (timer != null) clearInterval(timer); timer = null; stop(); getMap()?.setRadarLabel(null); getMap()?.setRadar(null); } };

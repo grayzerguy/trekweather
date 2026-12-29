@@ -180,6 +180,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     wxKey = key;
     set(wxBox,
       h('div', { class: 'panel-head' }, h('b', {}, 'מזג אוויר בנקודה'), h('button', { class: 'x', 'aria-label': 'סגור', onclick: () => closeWx() }, icon('close', 20))),
+      radarCtl.el,
       h('div', { class: 'muted small' }, 'גע במפה כדי לבחור נקודה אחרת.'),
       wxBusy ? h('div', { class: 'muted' }, `מושך תחזית (${wxLabel})…`) : null,
       wxErr ? h('div', { class: 'err', role: 'alert' }, wxErr) : null,
@@ -744,7 +745,6 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       settings.layers.slope ? slopeLegend() : null,
       settings.layers.trails ? h('details', { class: 'muted small' }, h('summary', {}, 'מקרא שבילים ודרכים'), waysLegend()) : null,
       settings.layers.snow ? snowLegend() : null,
-      radarCtl.el,
       h('div', { class: 'toggles' },
         trip ? h('label', {}, 'התראת ירידה מהמסלול מעל ', thr) : null,
         trip ? widthCtl : null,
