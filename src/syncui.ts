@@ -107,7 +107,7 @@ export function syncSettingsCard(): HTMLElement {
         : 'בלי מפתח שחזור, מחיקת האפליקציה מכל המכשירים נועלת את הגיבוי. המפתח נשמר בתיקייה נסתרת ב-Drive שלך; האפליקציה אינה רואה קבצים אחרים, והמסלולים עצמם אינם נשמרים ב-Google.'));
   }
 
-  async function setupView(): Promise<Node[]> {
+  async function setupView(): Promise<(Node | null)[]> {
     if (!pendingKey) {
       const saved = await getKv<string>(PENDING).catch(() => undefined);
       pendingKey = validMasterKey(saved) ? saved : newMasterKey();
