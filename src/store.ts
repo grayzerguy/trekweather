@@ -76,7 +76,12 @@ export const deleteTrack = (id: string) => { touch('r:' + id); return tx('tracks
 export const getRegion = (region: string) => tx<RegionState | undefined>('kv', 'readonly', (s) => s.get('region:' + region));
 export const putRegion = (state: RegionState) => tx('kv', 'readwrite', (s) => s.put(state, 'region:' + state.region));
 export const listRegions = () => tx<RegionState[]>('kv', 'readonly', (s) => s.getAll(IDBKeyRange.bound('region:', 'region:\uffff')));
-export const deleteRegion = (region: string) => tx('kv', 'readwrite', (s) => s.delete('region:' + region));
+export async function deleteRegion(region: string) {
+  await tx('kv', 'readwrite', (s) => s.delete('region:' + region));
+  // מפה שנמחקה בכוונה יוצאת גם מרשימת "המפות שלי", כדי שלא תוצע להורדה מחדש
+  const wanted = await getKv<{ id: string }[]>('maps:wanted').catch(() => undefined);
+  if (Array.isArray(wanted) && wanted.some((w) => w?.id === region)) await putKv('maps:wanted', wanted.filter((w) => w?.id !== region));
+}
 
 /** חלקי המפה האזורית ב-IndexedDB */
 export const chunkStore: ChunkStore = {
@@ -86,7 +91,8 @@ export const chunkStore: ChunkStore = {
 };
 
 export const getKv = <T>(key: string) => tx<T | undefined>('kv', 'readonly', (s) => s.get(key));
-export const putKv = (key: string, value: unknown) => { if (key === 'mypoints') touch('p'); return tx('kv', 'readwrite', (s) => s.put(value, key)); };
+const KV_SYNC: Record<string, string> = { mypoints: 'p', 'alerts-config': 'a', 'maps:wanted': 'm' };
+export const putKv = (key: string, value: unknown) => { if (KV_SYNC[key]) touch(KV_SYNC[key]); return tx('kv', 'readwrite', (s) => s.put(value, key)); };
 
 export async function loadSettings(): Promise<Settings> {
   try {

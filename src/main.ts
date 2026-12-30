@@ -17,6 +17,7 @@ import { downloadRegion, fetchManifest, regionBytesDone, regionComplete, RegionE
 import { cleanFolder, folderNames, groupByFolder } from './folders';
 import { regionsBase } from './regions';
 import { regionsSection } from './regionsui';
+import { dismissMissingMaps, missingMaps } from './synclocal';
 import { REGION, REGION_BOUNDS, regionBaseUrl } from './regionmap';
 import { fetchTrails, TrailsError } from './trails';
 import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
@@ -38,7 +39,7 @@ import { indexAtDistance } from './geo';
 import { snapshot } from './planning';
 import { fetchAir } from './airq';
 
-const VERSION = '1.10.2';
+const VERSION = '1.11.0';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -143,9 +144,16 @@ async function viewHome() {
         h('button', { onclick: async () => { location.hash = `#/trip/${await (await import('./navview')).trackToTrip(t, settings)}`; } }, 'שמור כמסלול'),
         h('button', { class: 'danger', onclick: async () => { if (confirm(`למחוק את "${t.name}"?`)) { await deleteTrack(t.id); await route(); } } }, 'מחק')));
   };
+  const lostMaps = await missingMaps().catch(() => []);
+  const lostBox: HTMLElement | null = lostMaps.length ? h('div', { class: 'note' },
+    `מפות אופליין שהורדת במכשיר אחר אינן במכשיר הזה: ${lostMaps.map((m) => m.name).join(', ')}. `,
+    h('div', { class: 'row', style: 'margin-top:8px' },
+      h('a', { class: 'btn primary grow', href: '#/maps' }, 'למסך המפות'),
+      h('button', { onclick: async () => { await dismissMissingMaps(lostMaps.map((m) => m.id)); lostBox?.remove(); } }, 'אל תציע כאן'))) : null;
   set(app, 
     topBar('המסלולים שלי', true, '#/'),
     msg,
+    lostBox,
     h('div', { class: 'tiles' },
       h('a', { class: 'btn tile primary', href: '#/' }, icon('compass', 30), 'מפה וניווט חופשי'),
       h('button', { class: 'tile', onclick: () => fileInput.click() }, icon('upload', 30), 'טען מסלול GPX'),

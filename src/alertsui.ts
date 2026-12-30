@@ -144,7 +144,7 @@ export function alertsSettingsCard(): HTMLElement {
       field('NTFY_TOPIC', 'tw-' + random()), field('APP_KEY', appKey));
     key.value = appKey;
   };
-  const remove = async () => { await saveAlertsConfig(null); url.value = ''; key.value = ''; say('note', 'החיבור הוסר מהטלפון הזה.'); };
+  const remove = async () => { await saveAlertsConfig(null); url.value = ''; key.value = ''; say('note', 'אם הסנכרון פעיל, החיבור יוסר גם בשאר המכשירים. ' + 'החיבור הוסר מהטלפון הזה.'); };
   return h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', {}, 'שירות האזהרות'),
     h('p', { class: 'muted' }, 'האזהרות מגיעות דרך השירות שבחשבון Cloudflare שלך. הכתובת והמפתח נשמרים רק בטלפון הזה, ולא בגיבוי.'),
     h('label', {}, h('span', {}, 'כתובת השירות'), url),

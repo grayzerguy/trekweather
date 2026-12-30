@@ -199,8 +199,18 @@ describe('sync between two devices', () => {
   });
 });
 
-import { mergeTrip, tripPayload, validTrack } from '../src/synclocal';
+import { mergeTrip, tripPayload, validTrack, validAlertsConfig, validWanted } from '../src/synclocal';
 describe('sync local mapping', () => {
+  it('alerts connection: accepts a valid url and key, rejects anything else', () => {
+    expect(validAlertsConfig({ url: 'https://trekweather-alerts.x.workers.dev/', key: 'k'.repeat(32), extra: 1 })).toEqual({ url: 'https://trekweather-alerts.x.workers.dev', key: 'k'.repeat(32) });
+    expect(validAlertsConfig({ url: 'http://evil.example', key: 'k'.repeat(32) })).toBeNull();
+    expect(validAlertsConfig({ url: 'https://trekweather-alerts.x.workers.dev', key: 'short' })).toBeNull();
+    expect(validAlertsConfig(null)).toBeNull();
+  });
+  it('maps list: keeps only well-formed entries', () => {
+    expect(validWanted([{ id: 'israel', name: 'ישראל' }, { id: '../x', name: 'bad' }, { id: 'alps' }, 5, null])).toEqual([{ id: 'israel', name: 'ישראל' }]);
+    expect(validWanted('nope')).toEqual([]);
+  });
   const trip: any = { id: 'a', name: 'x', folder: undefined, createdAt: 1, lat: [1, 2], lon: [3, 4], ele: [NaN, 5], eleSource: 'gpx', waypoints: [], tz: 'Asia/Jerusalem', plan: { speed: 4 }, warnings: [], forecast: { big: 1 }, pois: { p: 1 }, air: { a: 1 } };
   it('leaves forecast data out of what is sent', () => {
     const p: any = tripPayload(trip);
