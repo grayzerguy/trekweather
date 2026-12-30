@@ -169,6 +169,8 @@ export interface RouteMap {
   militaryAreas(): import('./areas').AreaFeature[];
   /** נקרא פעם אחת כשהמפה סיימה לטעון ולצייר */
   whenIdle(cb: () => void): void;
+  /** מוסיף אלמנט שצף מעל המפה, בתוך המסגרת שלה. מגע בו אינו מזיז את המפה. */
+  mountOverlay(el: HTMLElement): void;
   /** נקרא בלחיצה על המפה (לא בגרירה) */
   onClick(cb: (lat: number, lon: number) => void): void;
   /** מסמן מקום שנבחר בחיפוש ומתמקד בו; null מסיר את הסימון */
@@ -801,6 +803,10 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
       } catch {
         return [];
       }
+    },
+    mountOverlay(el) {
+      for (const t of ['pointerdown', 'mousedown', 'touchstart', 'touchmove', 'wheel', 'dblclick', 'click', 'contextmenu']) el.addEventListener(t, (e) => e.stopPropagation());
+      map.getContainer().append(el);
     },
     whenIdle(cb) {
       map.once('idle', cb);

@@ -145,17 +145,45 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
     render();
   }
 
+  // ---- ציר זמן על המפה: גוללים אחורה וקדימה בלי לפתוח את החלונית ----
+  const barPlay = h('button', { class: 'rb-btn', 'aria-label': 'הדמיה' }) as HTMLButtonElement;
+  const barPrev = h('button', { class: 'rb-btn', 'aria-label': 'תמונה קודמת' }, '‹') as HTMLButtonElement;
+  const barNext = h('button', { class: 'rb-btn', 'aria-label': 'תמונה הבאה' }, '›') as HTMLButtonElement;
+  const barSlider = h('input', { type: 'range', min: '0', step: '1', 'aria-label': 'זמן התמונה: שמאלה אחורה, ימינה קדימה' }) as HTMLInputElement;
+  const barLabel = h('div', { class: 'rb-label', role: 'status' });
+  const bar = h('div', { class: 'radar-bar hidden', dir: 'ltr' }, h('div', { class: 'rb-row' }, barPlay, barPrev, barSlider, barNext), barLabel);
+  let barOn: RouteMap | null = null;
+  const jump = (i: number) => { stop(); wantAnim = false; idx = Math.max(0, Math.min(frames().length - 1, i)); apply(); render(); };
+  barSlider.addEventListener('input', () => jump(+barSlider.value));
+  barPrev.addEventListener('click', () => jump(idx - 1));
+  barNext.addEventListener('click', () => jump(idx + 1));
+  barPlay.addEventListener('click', () => { if (anim != null) { stop(); wantAnim = false; apply(); render(); } else { wantAnim = true; play(); } });
+  function renderBar(map: RouteMap) {
+    const fr = frames();
+    const show = on && !!data && fr.length > 0;
+    bar.classList.toggle('hidden', !show);
+    if (!show) return;
+    if (barOn !== map) { map.mountOverlay(bar); barOn = map; }
+    const f = fr[idx], last = fr[lastIdx()];
+    const stale = Date.now() - last.time > (mode === 'rain' ? RADAR_STALE_MS : CLOUD_STALE_MS);
+    barSlider.max = String(fr.length - 1);
+    if (document.activeElement !== barSlider || +barSlider.value !== idx) barSlider.value = String(idx);
+    barPrev.disabled = idx <= 0; barNext.disabled = idx >= fr.length - 1; barPlay.disabled = fr.length < 2;
+    set(barPlay, icon(anim != null ? 'pause' : 'play', 18));
+    barPlay.setAttribute('aria-label', anim != null ? 'עצור הדמיה' : 'הדמיה');
+    const diff = Math.round((f.time - last.time) / 60000);
+    barLabel.textContent = `${mode === 'rain' ? 'רדאר' : 'לוויין'} ${clock(f.time, tz)}${f.nowcast ? ` · תחזית ניסיונית (+${diff} דק')` : idx === lastIdx() ? (stale ? ' · תמונה ישנה' : ' · התמונה האחרונה') : ` · לפני ${-diff} דק'`}`;
+    barLabel.classList.toggle('warn', !!f.nowcast || stale);
+  }
+
   const apply = () => {
     const map = getMap();
     if (!map) return;
     const fr = frames();
-    if (!on || !data || fr.length === 0) { map.setRadarLabel(null); return map.setRadar(null); }
+    renderBar(map);
+    map.setRadarLabel(null);
+    if (!on || !data || fr.length === 0) return map.setRadar(null);
     const p = PROVIDERS[data.provider];
-    {
-      const f = fr[idx], last = fr[lastIdx()];
-      const stale = Date.now() - last.time > (mode === 'rain' ? RADAR_STALE_MS : CLOUD_STALE_MS);
-      map.setRadarLabel(`${mode === 'rain' ? 'רדאר' : 'עננים'} ${clock(f.time, tz)}${f.nowcast ? ' · תחזית ניסיונית' : stale ? ' · תמונה ישנה' : ''}`, !!f.nowcast || stale);
-    }
     map.setRadar(mode === 'rain'
       ? { frames: fr.map((f) => tileUrl(data!, f)), index: idx, preload: anim != null, maxzoom: p.maxzoom, coverage: cov ? coverageUrl(data.provider) : null, opacity: 0.75, nearFade: 0.35 }
       : (() => {
@@ -297,5 +325,5 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
       h('div', { class: 'muted small' }, 'מקור: ', h('a', { href: p.creditUrl, target: '_blank', rel: 'noopener' }, p.credit), mode === 'clouds' ? ' (תמונת לוויין: NOAA GMGSI). ' : '. ', 'שטח נקי בתמונה אינו הבטחה שאין גשם.'));
   }
   render();
-  return { el, dispose() { if (timer != null) clearInterval(timer); timer = null; stop(); if (thTimer != null) clearInterval(thTimer); thTimer = null; getMap()?.setThunder([]); getMap()?.setRadarLabel(null); getMap()?.setRadar(null); } };
+  return { el, dispose() { if (timer != null) clearInterval(timer); timer = null; stop(); bar.remove(); if (thTimer != null) clearInterval(thTimer); thTimer = null; getMap()?.setThunder([]); getMap()?.setRadarLabel(null); getMap()?.setRadar(null); } };
 }

@@ -360,3 +360,13 @@ ol.steps li { margin-bottom: 4px; }
 .nav-official.warn { background: #ffd60a; color: #111418; }
 .nav.has-official .nav-alert, .nav.has-official .nav-note { top: calc(env(safe-area-inset-top) + 106px); }
 .nav.has-official .nav-alert:not(.hidden) + .nav-note { top: calc(env(safe-area-inset-top) + 190px); }
+
+/* ציר הזמן של הרדאר על המפה */
+.radar-bar { position: absolute; top: 10px; inset-inline: 10px; z-index: 2; background: rgba(20,24,29,.86); color: #fff; border-radius: 16px; padding: 6px 8px 5px; box-shadow: 0 2px 8px rgba(0,0,0,.35); touch-action: none; }
+.nav .radar-bar { top: auto; bottom: calc(env(safe-area-inset-bottom) + 104px); left: 74px; right: 8px; }
+.radar-bar .rb-row { display: flex; align-items: center; gap: 4px; }
+.radar-bar input[type=range] { flex: 1; min-width: 0; min-height: 34px; margin: 0; direction: ltr; touch-action: pan-x; accent-color: #4da3ff; }
+.radar-bar .rb-btn { width: 34px; height: 34px; min-height: 34px; padding: 0; border-radius: 50%; border: 0; background: rgba(255,255,255,.16); color: #fff; font-size: 1.3rem; line-height: 1; display: inline-flex; align-items: center; justify-content: center; flex: none; box-shadow: none; }
+.radar-bar .rb-btn:disabled { opacity: .35; }
+.radar-bar .rb-label { direction: rtl; text-align: center; font-size: 0.84rem; font-weight: 700; margin-top: 1px; }
+.radar-bar .rb-label.warn { color: #ffb454; }
