@@ -175,7 +175,7 @@ npm run build   # בנייה ל-dist
 - ההרשאה היחידה היא `drive.appdata` (לפי התיעוד של Google: non-sensitive). האפליקציה רואה רק קובץ אחד משלה בתיקייה נסתרת, ולא את שאר ה-Drive.
 - ב-Google נשמר המפתח בלבד. המסלולים נשארים מוצפנים בשירות הסנכרון, ואינם נשמרים ב-Google.
 - אסימון הגישה של Google קצר מועד ואינו נשמר במכשיר.
-- נדרש מזהה לקוח (OAuth Client ID) מפרויקט ב-Google Cloud של בעל האפליקציה, עם המקור `https://grayzerguy.github.io`. המזהה אינו סוד. עד שהוא מוגדר ב-`src/gdrive.ts`, הכפתורים אינם מוצגים.
+- נדרש מזהה לקוח (OAuth Client ID) מפרויקט ב-Google Cloud של בעל האפליקציה, עם המקור `https://grayzerguy.github.io`. המזהה אינו סוד. הוא מוגדר ב-`src/gdrive.ts`.
 
 ## בדיקות
 

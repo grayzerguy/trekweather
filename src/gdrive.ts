@@ -3,7 +3,7 @@
  * ההרשאה היחידה היא drive.appdata: האפליקציה רואה רק את הקובץ שלה, לא את שאר ה-Drive. שום דבר אינו עובר דרך שרת שלנו.
  * מזהה הלקוח אינו סוד (הוא גלוי בכל אתר שמשתמש בכניסה עם Google), ולכן מותר שיהיה ב-repo.
  */
-export const GOOGLE_CLIENT_ID_DEFAULT = '';
+export const GOOGLE_CLIENT_ID_DEFAULT = '153557991907-k7eat22mimqd018qq2ehbibevrgqdasn.apps.googleusercontent.com';
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 const GIS_URL = 'https://accounts.google.com/gsi/client';
 const API = 'https://www.googleapis.com';
