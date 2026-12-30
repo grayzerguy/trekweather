@@ -4,6 +4,7 @@ import { h, set } from './dom';
 import { icon } from './icons';
 import { normalizeUrl } from './alerts';
 import { getKv, putKv } from './store';
+import { DriveError, googleClientId, googleToken, prepareGoogle, readRecovery, saveRecovery } from './gdrive';
 import { deriveKeys, newMasterKey, pairingCode, parsePairingCode, validMasterKey } from './synccrypto';
 import { pingSync, SyncError, type SyncConfig } from './sync';
 import { getSyncConfig, saveSyncConfig } from './synclocal';
@@ -42,6 +43,8 @@ async function copy(text: string, btn: HTMLElement) {
   try { await navigator.clipboard.writeText(text); btn.textContent = 'הועתק'; } catch { btn.textContent = 'ההעתקה נכשלה: סמן והעתק ידנית'; }
 }
 
+const GD_SAVED = 'sync:gdrive-saved';
+
 export function syncSettingsCard(): HTMLElement {
   const body = h('div', {});
   const msg = h('div', {});
@@ -67,6 +70,41 @@ export function syncSettingsCard(): HTMLElement {
     const st = await syncNow();
     if (st) say(st.ok ? 'ok' : 'err', st.ok ? `מחובר. ${st.text}` : st.text);
     render();
+  }
+
+  // ---- מפתח שחזור ב-Google Drive ----
+  let gBusy = false;
+  async function withGoogle(work: (token: string) => Promise<void>) {
+    if (gBusy) return;
+    gBusy = true; say('note', 'ממתין לכניסה עם Google…');
+    try { await work(await googleToken()); }
+    catch (e) { say('err', e instanceof DriveError ? e.message : 'הפעולה מול Google נכשלה.'); }
+    finally { gBusy = false; }
+  }
+  const saveToGoogle = () => withGoogle(async (token) => {
+    await saveRecovery(token, pairingCode(cfg!.url, cfg!.key));
+    await putKv(GD_SAVED, Date.now());
+    say('ok', 'מפתח השחזור נשמר ב-Google Drive שלך. אחרי התקנה מחדש: "שחזר עם Google".');
+    void render();
+  });
+  const restoreFromGoogle = () => withGoogle(async (token) => {
+    const code = await readRecovery(token);
+    if (code == null) return say('err', 'בחשבון Google הזה אין מפתח שחזור של TrekWeather. ודא שנכנסת לאותו חשבון שבו שמרת אותו.');
+    const p = parsePairingCode(code);
+    if (!p) return say('err', 'מפתח השחזור שב-Google Drive אינו תקין.');
+    await connect(p);
+    if (cfg) await putKv(GD_SAVED, Date.now());
+  });
+  async function googleRow(connected: boolean): Promise<Node> {
+    if (!googleClientId()) return h('p', { class: 'muted small', style: 'margin-top:8px' }, 'שחזור עם Google עוד לא הוגדר באפליקציה.');
+    prepareGoogle();
+    if (!connected) return h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'grow', onclick: () => void restoreFromGoogle() }, 'שחזר עם Google'));
+    const at = await getKv<number>(GD_SAVED).catch(() => undefined);
+    return h('div', { style: 'margin-top:8px' },
+      h('div', { class: 'row' }, h('button', { class: 'grow', onclick: () => void saveToGoogle() }, at ? 'שמור שוב מפתח שחזור ב-Google' : 'שמור מפתח שחזור ב-Google')),
+      h('p', { class: 'muted small' }, at
+        ? `מפתח השחזור נשמר ב-Google Drive מהמכשיר הזה ב-${fmtWhen(at)}.`
+        : 'בלי מפתח שחזור, מחיקת האפליקציה מכל המכשירים נועלת את הגיבוי. המפתח נשמר בתיקייה נסתרת ב-Drive שלך; האפליקציה אינה רואה קבצים אחרים, והמסלולים עצמם אינם נשמרים ב-Google.'));
   }
 
   async function setupView(): Promise<Node[]> {
@@ -136,7 +174,8 @@ export function syncSettingsCard(): HTMLElement {
       return set(body,
         h('div', { class: 'row' },
           h('button', { class: 'grow', onclick: () => { mode = 'setup'; void render(); } }, 'הגדרה ראשונה'),
-          h('button', { class: 'grow', onclick: () => { mode = 'pair'; void render(); } }, 'יש לי קוד צימוד')));
+          h('button', { class: 'grow', onclick: () => { mode = 'pair'; void render(); } }, 'יש לי קוד צימוד')),
+        await googleRow(false));
     }
     if (mode === 'show') return set(body, ...showView());
     const st = syncStatus();
@@ -145,6 +184,7 @@ export function syncSettingsCard(): HTMLElement {
       h('div', { class: 'row' },
         h('button', { class: 'primary grow', disabled: syncBusy(), onclick: async () => { say('note', 'מסנכרן…'); const r = await syncNow(); if (r) say(r.ok ? 'ok' : 'err', r.text); else say('note', 'סנכרון אחר כבר רץ.'); void render(); } }, icon('swap', 20), 'סנכרן עכשיו'),
         h('button', { class: 'grow', onclick: () => { mode = 'show'; void render(); } }, 'צמד מכשיר נוסף')),
+      await googleRow(true),
       h('div', { class: 'row', style: 'margin-top:8px' },
         h('button', { class: 'small danger', onclick: async () => {
           if (!confirm('לנתק את המכשיר הזה מהסנכרון? המסלולים שבמכשיר נשארים, וגם העותק המוצפן שבשירות. אם זה המכשיר היחיד שמחובר, שמור קודם את קוד הצימוד: בלעדיו אי אפשר לפענח את מה שבשירות.')) return;
