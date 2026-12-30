@@ -118,6 +118,10 @@ export function syncSettingsCard(): HTMLElement {
     const url = h('input', { type: 'url', inputmode: 'url', dir: 'ltr', placeholder: 'https://trekweather-sync.….workers.dev', autocomplete: 'off', autocapitalize: 'off' });
     const copyBtn = h('button', { class: 'small', onclick: () => void copy(token, copyBtn) }, 'העתק');
     return [
+      googleClientId() ? h('div', { class: 'note' }, 'כבר הקמת את הסנכרון במכשיר אחר? אין צורך בהקמה מחדש: ', h('b', {}, 'שחזר עם Google'), ' או הזן קוד צימוד.') : null,
+      googleClientId() ? await googleRow(false) : null,
+      h('div', { class: 'row', style: 'margin:8px 0 12px' }, h('button', { class: 'grow', onclick: () => { cancelled = true; mode = 'pair'; set(msg); void render(); } }, 'יש לי קוד צימוד')),
+      h('p', { class: 'muted small' }, 'הקמה ראשונה, רק אם עוד אין שירות סנכרון:'),
       h('ol', { class: 'steps' },
         h('li', {}, 'ב-Cloudflare: צור Worker חדש מה-repo, בשם trekweather-sync ועם Root directory בשם syncworker.'),
         h('li', {}, 'ב-Worker הזה: Settings ← Variables and Secrets ← הוסף Secret בשם SYNC_TOKEN, עם הערך הבא:')),
