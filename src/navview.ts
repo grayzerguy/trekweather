@@ -3,6 +3,7 @@ import { clampRouteWidth } from './settings';
 import { icon } from './icons';
 import { searchButton } from './searchui';
 import { radarControl } from './radarui';
+import { AREA_NAMES, IMS_LINK, imsView, loadOfficial, TYPE_NAMES, type OfficialState } from './alerts';
 import { assess, type Assessment } from './assess';
 import { download, fmt, h, km, num, set } from './dom';
 import { floodLevel } from './flood';
@@ -118,6 +119,35 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   const mapEl = h('div', { id: 'map', dir: 'ltr' });
   const alertBox = h('div', { class: 'nav-alert hidden', role: 'alert' });
   const noteBox = h('div', { class: 'nav-note hidden', role: 'status' });
+  // ---------- אזהרות רשמיות (השירות המטאורולוגי, דרך שירות האזהרות) ----------
+  const officialPill = h('button', { class: 'nav-official hidden' }) as HTMLButtonElement;
+  const officialBox = h('div', { class: 'nav-measure nav-pointwx hidden', role: 'status' });
+  let official: OfficialState | null = null, officialOpen = false, officialTimer: number | null = null;
+  function renderOfficial() {
+    const st = official;
+    const view = st?.cache ? imsView(st.cache.data, Date.now()) : null;
+    const n = view?.active.length ?? 0;
+    // בלי שירות מחובר אין מה להציג כאן; תקלה או מידע ישן מוצגים במפורש, כדי שהיעדר אזהרה לא ייקרא כ"אין אזהרות"
+    const trouble = !!st?.configured && (!view || !!st.error || view.state === 'stale' || view.state === 'never');
+    const show = !!st?.configured && (n > 0 || trouble);
+    officialPill.classList.toggle('hidden', !show);
+    root.classList.toggle('has-official', show);
+    officialPill.classList.toggle('warn', n > 0);
+    set(officialPill, icon('alert', 16), n > 0 ? (n === 1 ? 'אזהרה רשמית בתוקף' : `${n} אזהרות רשמיות בתוקף`) : 'אזהרות רשמיות: לא נבדק');
+    officialBox.classList.toggle('hidden', !officialOpen || !show);
+    if (!officialOpen || !show) return;
+    set(officialBox,
+      h('div', { class: 'panel-head' }, h('b', {}, 'אזהרות רשמיות'), h('button', { class: 'x', 'aria-label': 'סגור', onclick: () => { officialOpen = false; renderOfficial(); } }, icon('close', 20))),
+      st!.error ? h('div', { class: 'err', role: 'alert' }, `${st!.error} ${view ? 'מוצג המצב השמור.' : 'אין מצב שמור, וזה אינו אומר שאין אזהרות.'}`) : null,
+      view && (view.state === 'stale' || view.state === 'never') ? h('div', { class: 'err', role: 'alert' }, 'המקור לא נקרא לאחרונה. ייתכן שיש אזהרות שאינן מוצגות.') : null,
+      ...(view?.active ?? []).map((a) => h('div', { class: 'nav-wx lv2' },
+        h('b', {}, `${TYPE_NAMES[a.type] ?? a.type}, ${a.area.split(',').map((x) => AREA_NAMES[x] ?? x).join(', ')}`), h('div', {}, a.item.title), h('div', { class: 'small' }, a.item.text.slice(0, 500)))),
+      view && n === 0 ? h('div', {}, view.asOf ? `לא היו אזהרות נכון ל-${fmtTime(view.asOf, tz)}.` : 'אין מידע על אזהרות.') : null,
+      h('div', { class: 'muted small' }, view?.asOf ? `נכון ל-${fmtTime(view.asOf, tz)}. ` : '', 'מקור: השירות המטאורולוגי. ', h('a', { href: IMS_LINK, target: '_blank', rel: 'noopener' }, 'לאתר השמ"ט'), '. מוקד רט"ג: *3639.'),
+      h('div', { class: 'row', style: 'gap:6px;margin-top:6px' }, h('button', { class: 'small', onclick: () => void refreshOfficial(0) }, 'רענן')));
+  }
+  async function refreshOfficial(maxAge = 10 * 60000) { official = await loadOfficial(maxAge); renderOfficial(); }
+  officialPill.onclick = () => { officialOpen = !officialOpen; renderOfficial(); };
   // ---------- מדידת מרחק מנקודה לנקודה ----------
   type MLeg = { coords: [number, number][]; lengthM: number; kind: 'route' | 'trail' | 'road' | 'air'; asc: number | null; desc: number | null };
   const ON_ROUTE_M = 40, TRAIL_SNAP_M = 150;
@@ -341,7 +371,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       h('div', { class: 'nav-title' }, trip ? trip.name : 'TrekWeather'),
       searchButton(() => map?.center() ?? null, (t) => { follow = false; renderFabs(); map?.showPlace(t); }),
       trip ? null : h('a', { class: 'btn icon', href: '#/settings', 'aria-label': 'הגדרות' }, icon('settings'))),
-    alertBox, noteBox, measureBox, wxBox,
+    alertBox, noteBox, officialPill, officialBox, measureBox, wxBox,
     h('div', { class: 'nav-fabs' }, wxBtn, measureBtn, followBtn, compassBtn, fitBtn, recBtn),
     h('div', { class: 'nav-sheet' }, handle, summary, details),
   );
@@ -405,6 +435,8 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   };
   const onPageHide = () => { if (rec && recDirty) flushRec(); };
   document.addEventListener('visibilitychange', onVisible);
+  void refreshOfficial();
+  officialTimer = window.setInterval(() => { if (!document.hidden) void refreshOfficial(); }, 10 * 60000);
   window.addEventListener('pagehide', onPageHide);
 
   // ---------- מצפן ----------
@@ -837,6 +869,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   return () => {
     disposed = true;
     radarCtl.dispose();
+    if (officialTimer != null) clearInterval(officialTimer);
     closePoiCard();
     clearInterval(timer);
     if (wakeNoteTimer != null) clearTimeout(wakeNoteTimer);

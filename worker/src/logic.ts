@@ -98,6 +98,15 @@ export const IMS_LINK = 'https://ims.gov.il/he/warnings';
 export const IMS_CREDIT = 'מקור: השירות המטאורולוגי. השמ"ט אינו אחראי לשימוש במידע ואינו צד לפרסום זה.';
 export const RTG_LINK = 'https://www.parks.org.il/category/newsflash/';
 
+/**
+ * מפתח למניעת כפילויות. השמ"ט מפרסם לעתים אותה אזהרה בכמה ערוצים (למשל "סערה, דרום" ו"כללי, כל הארץ"), עם מזהה וכותרת שונים ואותו נוסח.
+ * לכן אזהרה מזוהה לפי הנוסח שלה בלבד, שכולל את שעת העדכון: אותו נוסח נשלח פעם אחת. ביטול מזוהה בנפרד, לפי הערוץ.
+ */
+export function dedupeKey(area: string, type: string, ev: AlertEvent): string {
+  const text = (ev.item.text || ev.item.title).replace(/\s+/g, ' ').trim().slice(0, 300);
+  return ev.kind === 'cancelled' ? `cancelled|${area}/${type}|${text}` : `alert|${text}`;
+}
+
 export interface Push {
   title: string;
   message: string;

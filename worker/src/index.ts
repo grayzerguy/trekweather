@@ -3,7 +3,7 @@
  * שולח פוש דרך ntfy כשמשהו משתנה, ומגיש לאפליקציה את המצב האחרון.
  * אין כאן מיקומים של המשתמש. הסודות (NTFY_TOPIC, APP_KEY) מוזנים בלוח הבקרה ואינם ב-repo.
  */
-import { alertPush, AREA_NAMES, diffFeed, FeedError, IMS_CREDIT, IMS_LINK, israelClock, parseRss, robotsAllows, RTG_LINK, staleTransition, TYPE_NAMES, type Item, type Push } from './logic';
+import { alertPush, AREA_NAMES, diffFeed, FeedError, IMS_CREDIT, IMS_LINK, israelClock, parseRss, robotsAllows, RTG_LINK, staleTransition, TYPE_NAMES, type Item, type Push, dedupeKey } from './logic';
 
 interface KV {
   get(key: string): Promise<string | null>;
@@ -110,7 +110,7 @@ async function readIms(s: State, env: Env, now: number, queue: Queue): Promise<v
           if (pushAreas.includes(area) && pushTypes.includes(type)) {
             // בהפעלה הראשונה מדווחים על מה שכבר בתוקף כ"אזהרה חדשה", פעם אחת
             const evs = first ? parsed.items.map((item) => ({ kind: 'new' as const, item })) : events;
-            for (const ev of evs) queue(alertPush(area, type, ev), `${ev.kind}|${ev.item.id}|${ev.item.text.slice(0, 120)}`);
+            for (const ev of evs) queue(alertPush(area, type, ev), dedupeKey(area, type, ev));
           }
         } catch (e) {
           const msg = e instanceof FeedError ? 'bad feed' : (e as Error).message;

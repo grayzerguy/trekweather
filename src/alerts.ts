@@ -74,6 +74,24 @@ export async function sendTestPush(cfg: AlertsConfig, fetchFn: typeof fetch = fe
   return (await call(cfg, '/test', 'POST', fetchFn))?.sent === true;
 }
 
+export interface OfficialState { configured: boolean; cache: AlertsCache | null; error: string }
+/** מצב האזהרות הרשמיות למסכים שאינם כרטיס האזהרות: מהמטמון אם הוא טרי, אחרת קריאה לשירות. תקלה מוחזרת כתקלה, לא כ"אין אזהרות". */
+export async function loadOfficial(maxAgeMs = 10 * 60000, fetchFn: typeof fetch = fetch, now = Date.now()): Promise<OfficialState> {
+  const cfg = await getAlertsConfig().catch(() => null);
+  if (!cfg) return { configured: false, cache: null, error: '' };
+  let cache = await getAlertsCache().catch(() => null);
+  let error = '';
+  if (!cache || now - cache.fetchedAt > maxAgeMs) {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new AlertsError('אין רשת.');
+      cache = await fetchAlerts(cfg, fetchFn, now);
+    } catch (e) { error = e instanceof AlertsError ? e.message : 'שירות האזהרות לא נענה.'; }
+  }
+  return { configured: true, cache, error };
+}
+/** אזהרה על סופות רעמים או ברקים, לפי הנוסח של השמ"ט */
+export const isThunderAlert = (i: AlertItem): boolean => /רעמים|ברקים/.test(i.title + ' ' + i.text);
+
 export interface ImsView {
   /** ok: המקור נקרא לאחרונה במלואו. partial: חלק מהערוצים בתקלה. stale: לא נקרא זמן רב. never: מעולם לא נקרא. */
   state: 'ok' | 'partial' | 'stale' | 'never';
@@ -88,7 +106,8 @@ export function imsView(d: AlertsData, now: number): ImsView {
   const failed = d.ims.feeds.filter((f) => f.error).map((f) => `${TYPE_NAMES[f.type] ?? f.type}, ${AREA_NAMES[f.area] ?? f.area}`);
   const seen = new Map<string, { area: string; type: string; item: AlertItem }>();
   for (const f of d.ims.feeds) for (const item of f.items) {
-    const key = item.id + '|' + item.text.slice(0, 120);
+    // לפי הנוסח בלבד: השמ"ט מפרסם אותה אזהרה בכמה ערוצים עם מזהה שונה
+    const key = (item.text || item.title).replace(/\s+/g, ' ').trim().slice(0, 300);
     const prev = seen.get(key);
     if (prev) { if (!prev.area.split(',').includes(f.area) && f.area !== 'country') prev.area += ',' + f.area; }
     else seen.set(key, { area: f.area, type: f.type, item });

@@ -141,6 +141,22 @@ describe('Worker: ריצה מתוזמנת', () => {
     expect(titles().slice(1)).toEqual(['החמרה: שיטפונות, דרום', 'אזהרה הוסרה: שיטפונות, דרום']);
   });
 
+  it('אותה אזהרה בשני ערוצים, עם מזהה שונה ובריצות שונות, נשלחת פעם אחת; אזהרה אחרת כן נשלחת', async () => {
+    feeds['south/general'] = empty; stamp['south/general'] = '1';
+    set('country/general', feedXml('g0', 'אזהרה צהובה על רוחות חזקות'));
+    await tick(T0);
+    pushes.length = 0;
+    const T = 'עדכון: אזהרה צהובה על סופות רעמים וברקים בדרום מישור החוף ב-30/12 מ-06 עד 10';
+    set('south/general', feedXml('s1', T));
+    await tick(T0 + 600000);
+    expect(titles()).toEqual(['אזהרה חדשה: כללי, דרום']);
+    set('country/general', feedXml('g1', T + '  '));
+    await tick(T0 + 1800000);
+    expect(titles()).toEqual(['אזהרה חדשה: כללי, דרום']);
+    set('country/general', feedXml('g2', 'עדכון: אזהרה כתומה על סופות רעמים וברקים בדרום מישור החוף'));
+    await tick(T0 + 2400000);
+    expect(titles().length).toBe(2);
+  });
   it('קובץ שלא השתנה אינו נמשך שוב', async () => {
     await tick(T0);
     calls.length = 0;

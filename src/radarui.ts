@@ -4,6 +4,7 @@ import { h, set } from './dom';
 import { CLOUD_MAXZOOM, CLOUD_STALE_MS, cloudUrl, coverageUrl, dirName, loadRadar, parseWind, probeUrl, PROVIDERS, RADAR_STALE_MS, RadarError, rainFraction, tileUrl, windUrl, type Frame, type ProviderId, type RadarData, type SteeringWind } from './radar';
 import { windyUrl } from './share';
 import type { RouteMap } from './map';
+import { imsView, isThunderAlert, loadOfficial, type AlertItem } from './alerts';
 import { gridPoints, padBounds, parseThunder, thunderUrl, windyThunderUrl, type ThunderResult } from './thunder';
 
 export interface RadarCtl { el: HTMLElement; dispose(): void }
@@ -36,11 +37,25 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
       src.connect(lp).connect(g).connect(audio.destination); src.start();
     } catch { /* בלי קול */ }
   }
+  /** אזהרות רשמיות על סופות רעמים שבתוקף. null = לא ידוע (שירות לא מחובר או תקלה). */
+  let thOfficial: AlertItem[] | null = null, thOfficialNote = '', thOfficialSeen = new Set<string>();
+  async function loadThunderOfficial() {
+    const st = await loadOfficial();
+    if (!st.configured) { thOfficial = null; thOfficialNote = 'שירות האזהרות לא מחובר, ולכן אזהרות רשמיות על סופות רעמים אינן נבדקות כאן.'; return; }
+    if (!st.cache) { thOfficial = null; thOfficialNote = `האזהרות הרשמיות לא נטענו (${st.error || 'אין חיבור'}). זה אינו אומר שאין אזהרה.`; return; }
+    const v = imsView(st.cache.data, Date.now());
+    thOfficial = v.active.map((a) => a.item).filter(isThunderAlert);
+    thOfficialNote = v.state === 'stale' || v.state === 'never' || st.error ? 'האזהרות הרשמיות לא עודכנו לאחרונה. ייתכן שיש אזהרה שאינה מוצגת.' : '';
+    const fresh = thOfficial.filter((i) => !thOfficialSeen.has(i.id));
+    if (fresh.length) { fresh.forEach((i) => thOfficialSeen.add(i.id)); rumble(); try { navigator.vibrate?.([300, 150, 300]); } catch { /* אין רטט */ } }
+  }
   async function loadThunder() {
     const map = getMap();
     if (!thOn || !map || thBusy) return;
     thBusy = true; thErr = ''; render();
     try {
+      await loadThunderOfficial().catch(() => { thOfficial = null; thOfficialNote = 'האזהרות הרשמיות לא נטענו. זה אינו אומר שאין אזהרה.'; });
+      render();
       if (navigator.onLine === false) throw new Error('אין רשת');
       const fix = getFix();
       const pts = [...(fix ? [{ lat: +fix[0].toFixed(2), lon: +fix[1].toFixed(2) }] : []), ...gridPoints(padBounds(map.bounds()), 5)];
@@ -64,7 +79,7 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
       try { audio = audio ?? new (window.AudioContext || (window as any).webkitAudioContext)(); void audio.resume(); } catch { audio = null; }
       void loadThunder();
       thTimer = window.setInterval(() => { if (!document.hidden) void loadThunder(); }, 15 * 60000);
-    } else { th = null; thErr = ''; thAlerted = false; getMap()?.setThunder([]); render(); }
+    } else { th = null; thErr = ''; thAlerted = false; thOfficial = null; thOfficialNote = ''; getMap()?.setThunder([]); render(); }
   }
   function thunderBox(): HTMLElement {
     const sw = h('input', { type: 'checkbox' }) as HTMLInputElement;
@@ -75,11 +90,14 @@ export function radarControl(getMap: () => RouteMap | null, tz: string, pref: { 
     const c = getMap()?.center();
     return h('div', { class: 'thunder' }, head,
       thBusy && !th ? h('span', { class: 'muted small' }, 'טוען…') : null,
+      ...(thOfficial ?? []).map((i) => h('div', { class: 'nav-wx lv3', role: 'alert' }, h('b', {}, 'אזהרה רשמית בתוקף (השירות המטאורולוגי): '), i.title, h('div', { class: 'small' }, i.text.slice(0, 400)))),
+      thOfficialNote ? h('div', { class: 'muted small' }, thOfficialNote) : null,
+      thOfficial && thOfficial.length === 0 && !thOfficialNote ? h('div', { class: 'muted small' }, 'אין כרגע אזהרה רשמית על סופות רעמים בעדכון של השירות המטאורולוגי.') : null,
       thErr ? h('div', { class: 'err', role: 'alert' }, thErr) : null,
       th?.own ? h('div', { class: 'nav-wx lv3', role: 'alert' }, h('b', {}, `במיקום שלך נחזית סופת רעמים${th.own.hail ? ' עם ברד' : ''} סביב ${clock(th.own.time, tz)}.`), ' התרחק מרכסים, מעצים בודדים וממים.') : null,
       th ? h('div', {}, th.hits.length
         ? `סופת רעמים נחזית בשעתיים הקרובות ב-${th.hits.length} מתוך ${th.checked} נקודות באזור המפה. הן מסומנות בברק; התרחק במפה אם אינך רואה אותן.`
-        : `באזור המפה לא נחזית סופת רעמים בשעתיים הקרובות (${th.checked} נקודות, נבדק ב-${clock(th.fetchedAt, tz)}). תחזית יכולה להחמיץ סופה.`) : null,
+        : `המודל אינו חוזה סופת רעמים באזור המפה בשעתיים הקרובות (${th.checked} נקודות, נבדק ב-${clock(th.fetchedAt, tz)}).${thOfficial?.length ? ' המודל מחמיץ את הסופה שבאזהרה הרשמית: סמוך על האזהרה.' : ' מודלים מחמיצים סופות רעמים, בעיקר בחורף.'}`) : null,
       h('div', { class: 'muted small' }, 'הברק מסמן תחזית של מודל, לא ברק שנמדד. רק סופת רעמים מסומנת, לא גשם רגיל. מקור: Open-Meteo. ',
         c ? h('a', { href: windyThunderUrl(c[0], c[1]), target: '_blank', rel: 'noopener' }, 'ברקים חיים ב-Windy.com') : null),
       h('div', { class: 'row', style: 'gap:6px' }, h('button', { class: 'small', disabled: thBusy, onclick: () => void loadThunder() }, thBusy ? 'בודק…' : 'בדוק שוב לאזור המפה'),

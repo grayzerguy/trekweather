@@ -354,3 +354,9 @@ ol.steps li { margin-bottom: 4px; }
 .thunder-mark { width: 34px; height: 34px; border-radius: 50%; background: rgba(20,24,29,.82); border: 2px dashed #ffd60a; display: flex; align-items: center; justify-content: center; animation: thunder-pulse 1.8s ease-in-out infinite; }
 @keyframes thunder-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,214,10,.55); } 50% { box-shadow: 0 0 0 9px rgba(255,214,10,0); } }
 @media (prefers-reduced-motion: reduce) { .thunder-mark { animation: none; } }
+
+/* אזהרות רשמיות במסך הניווט */
+.nav-official { position: absolute; top: calc(env(safe-area-inset-top) + 64px); left: 0; right: 0; margin-inline: auto; width: fit-content; z-index: 3; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 14px; border-radius: 999px; border: 0; background: var(--card); color: var(--muted); font-size: 0.88rem; font-weight: 700; box-shadow: 0 2px 8px rgba(0,0,0,.3); white-space: nowrap; }
+.nav-official.warn { background: #ffd60a; color: #111418; }
+.nav.has-official .nav-alert, .nav.has-official .nav-note { top: calc(env(safe-area-inset-top) + 106px); }
+.nav.has-official .nav-alert:not(.hidden) + .nav-note { top: calc(env(safe-area-inset-top) + 190px); }
