@@ -85,6 +85,46 @@ export async function viewTrack(app: HTMLElement, id: string, settings: Settings
   let status = '';
 
   const mapEl = h('div', { id: 'map', dir: 'ltr' });
+  // תלת־ממד וטיסה לאורך המסלול
+  let is3d = false, stopFly: (() => void) | null = null, shownPhoto = '';
+  const photoAt = photos.map((p) => ({ id: p.id, m: photoAlongM(track, p.t) }));
+  const flyPhoto = h('img', { class: 'fly-photo hidden', alt: '' }) as HTMLImageElement;
+  const btn3d = h('button', { 'aria-pressed': 'false', onclick: () => toggle3d() }, 'תלת־ממד');
+  const btnFly = h('button', { onclick: () => toggleFly() }, icon('play', 18), 'טיסה לאורך המסלול');
+  const flyNote = h('div', { class: 'muted small', role: 'status' });
+  function toggle3d(force?: boolean) {
+    const want = force ?? !is3d;
+    if (want === is3d || !map) return is3d;
+    if (want && !map.set3d(true)) { flyNote.textContent = 'אין במפה נתוני גובה לאזור הזה כרגע, ולכן אין תצוגת תלת־ממד.'; return false; }
+    if (!want) { stopFlight(); map.set3d(false); setTimeout(() => map?.fitRoute(), 550); }
+    is3d = want;
+    btn3d.classList.toggle('primary', is3d); btn3d.setAttribute('aria-pressed', String(is3d));
+    flyNote.textContent = is3d ? 'גרור בשתי אצבעות למעלה ולמטה כדי לשנות את זווית המבט. הגבהים מודגשים פי 1.5.' : '';
+    return is3d;
+  }
+  function stopFlight() {
+    stopFly?.(); stopFly = null; shownPhoto = '';
+    flyPhoto.classList.add('hidden');
+    btnFly.replaceChildren(icon('play', 18), 'טיסה לאורך המסלול');
+  }
+  function toggleFly() {
+    if (stopFly) return stopFlight();
+    if (!map || !toggle3d(true)) return;
+    // 20 שניות לק"מ הראשון, ועד דקה וחצי למסלול ארוך
+    const ms = Math.max(15000, Math.min(90000, (s.distanceM / 1000) * 6000 + 14000));
+    btnFly.replaceChildren(icon('pause', 18), 'עצור');
+    stopFly = map.flyAlong(track!.lat, track!.lon, ms, (m) => {
+      // תמונה מוצגת מרגע שעוברים את המקום שבו צולמה, עד התמונה הבאה
+      let cur = '';
+      for (const p of photoAt) if (p.m <= m + 30) cur = p.id;
+      if (cur !== shownPhoto) {
+        shownPhoto = cur;
+        const url = cur ? urls.get(cur) : undefined;
+        flyPhoto.classList.toggle('hidden', !url);
+        if (url) flyPhoto.src = url;
+      }
+    }, () => { stopFly = null; btnFly.replaceChildren(icon('play', 18), 'טיסה לאורך המסלול'); });
+  }
   const mapNote = h('div', {});
   const canvas = h('canvas', { class: 'profile', role: 'img', 'aria-label': 'פרופיל הגובה של המסלול שהוקלט' });
   const gallery = h('div', {});
@@ -134,7 +174,8 @@ export async function viewTrack(app: HTMLElement, id: string, settings: Settings
       h('div', { class: 'muted small' }, `${fmtDayTime(track.startedAt, tz)} עד ${fmtTime(track.endedAt ?? track.t[track.t.length - 1], tz)}`),
       h('div', { class: 'stats track-stats' }, ...statLines(s).map(([label, value]) => h('div', {}, h('span', { class: 'muted small' }, label), h('b', {}, num(value))))),
       s.ascentM == null ? h('div', { class: 'muted small' }, 'אין מספיק נתוני גובה מה-GPS לחישוב עלייה וירידה.') : h('div', { class: 'muted small' }, 'עלייה וירידה מגובה ה-GPS, שאינו מדויק כמו מפת גבהים.')),
-    mapNote, h('div', { class: 'map-wrap' }, mapEl),
+    mapNote, h('div', { class: 'map-wrap' }, mapEl, flyPhoto),
+    h('div', { class: 'row', style: 'margin:8px 0' }, btn3d, btnFly), flyNote,
     d.hasEle ? h('div', { class: 'card' }, h('h2', {}, 'פרופיל גובה'), canvas) : null,
     h('div', { class: 'card' }, h('h2', {}, `תמונות מהדרך${photos.length ? ` (${photos.length})` : ''}`), gallery,
       h('div', { class: 'muted small' }, 'התמונות שמורות בטלפון הזה בלבד: הן אינן עוברות בסנכרון ואינן בקובץ הגיבוי.')),
@@ -154,5 +195,5 @@ export async function viewTrack(app: HTMLElement, id: string, settings: Settings
   map = await createMap(mapEl, trip, d, settings.layers, (msg) => set(mapNote, h('div', { class: 'note' }, msg)), (msg) => set(mapNote, h('div', { class: 'note' }, msg)));
   markPhotos();
   void status;
-  return () => { removeEventListener('resize', draw); for (const u of urls.values()) URL.revokeObjectURL(u); };
+  return () => { stopFly?.(); removeEventListener('resize', draw); for (const u of urls.values()) URL.revokeObjectURL(u); };
 }

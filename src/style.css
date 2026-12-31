@@ -376,3 +376,5 @@ ol.steps li { margin-bottom: 4px; }
 .track-stats { margin: 10px 0 6px; }
 .track-photos figure { flex: 0 0 200px; }
 .track-photos img { width: 200px; height: 200px; }
+/* טיסה בתלת־ממד: התמונה שצולמה במקום שהמצלמה עוברת בו */
+.fly-photo { position: absolute; inset-inline-start: 10px; top: 10px; width: 42%; max-width: 220px; aspect-ratio: 1; object-fit: cover; border-radius: 14px; border: 3px solid #fff; box-shadow: 0 4px 14px rgba(0,0,0,.45); z-index: 3; pointer-events: none; }

@@ -188,6 +188,10 @@ export interface RouteMap {
   /** נקרא כשסיבוב המפה משתנה, עם הכיוון שבראש המסך במעלות */
   onRotate(cb: (bearing: number) => void): void;
   fitRoute(): void;
+  /** תצוגת תלת־ממד: השטח מוגבה לפי נתוני הגובה והמפה מוטה. מחזיר false כשאין נתוני גובה במפה. */
+  set3d(on: boolean): boolean;
+  /** טיסה לאורך קו (בתלת־ממד). onProgress מקבל את המרחק שעברנו במטרים; done נקרא בסיום. מחזיר פונקציה לעצירה. */
+  flyAlong(lat: number[], lon: number[], durationMs: number, onProgress: (alongM: number) => void, done: () => void): () => void;
   resize(): void;
   destroy(): void;
 }
@@ -834,6 +838,58 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
     },
     fitRoute() {
       if (hasRoute) map.fitBounds([west, south, east, north], { padding: fitPadding, maxZoom: 15, bearing: 0, duration: 500 });
+    },
+    set3d(on) {
+      try {
+        if (on) {
+          if (!map.getSource('dem')) return false;
+          map.setTerrain({ source: 'dem', exaggeration: 1.5 });
+          map.touchPitch.enable(); map.touchZoomRotate.enableRotation();
+          map.easeTo({ pitch: 60, duration: 700 });
+        } else {
+          map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
+          map.setTerrain(null);
+          map.touchPitch.disable(); if (!opts.nav) map.touchZoomRotate.disableRotation();
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    flyAlong(lat, lon, durationMs, onProgress, done) {
+      const n = lat.length;
+      const cum = [0];
+      const R = 6371000, rad = Math.PI / 180;
+      for (let i = 1; i < n; i++) {
+        const dy = (lat[i] - lat[i - 1]) * rad, dx = (lon[i] - lon[i - 1]) * rad * Math.cos(lat[i] * rad);
+        cum.push(cum[i - 1] + R * Math.hypot(dx, dy));
+      }
+      const total = cum[n - 1];
+      const at = (m: number): [number, number] => {
+        let i = 1;
+        while (i < n - 1 && cum[i] < m) i++;
+        const span = cum[i] - cum[i - 1], f = span > 0 ? Math.min(1, Math.max(0, (m - cum[i - 1]) / span)) : 0;
+        return [lon[i - 1] + (lon[i] - lon[i - 1]) * f, lat[i - 1] + (lat[i] - lat[i - 1]) * f];
+      };
+      let raf = 0, stopped = false, start = 0, bearing: number | null = null;
+      // מבט קדימה לאורך המסלול, כדי שהמצלמה לא תקפוץ בכל פיתול קטן
+      const lookM = Math.max(150, total / 25);
+      const zoom = Math.max(12.5, Math.min(15.5, 16.5 - Math.log2(Math.max(1, total / 1500))));
+      const frame = (now: number) => {
+        if (stopped || !alive) return;
+        if (!start) start = now;
+        const f = Math.min(1, (now - start) / durationMs), m = total * f;
+        const c = at(m), a = at(Math.min(total, m + lookM));
+        if (m + 1 < total) {
+          const target = (Math.atan2((a[0] - c[0]) * Math.cos(c[1] * rad), a[1] - c[1]) / rad + 360) % 360;
+          bearing = bearing == null ? target : (bearing + (((target - bearing + 540) % 360) - 180) * 0.05 + 360) % 360;
+        }
+        map.jumpTo({ center: c, zoom, pitch: 60, bearing: bearing ?? 0 });
+        onProgress(m);
+        if (f < 1) raf = requestAnimationFrame(frame); else { stopped = true; done(); }
+      };
+      raf = requestAnimationFrame(frame);
+      return () => { if (stopped) return; stopped = true; cancelAnimationFrame(raf); };
     },
     resize() {
       map.resize();
