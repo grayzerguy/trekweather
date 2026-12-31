@@ -7,6 +7,7 @@ import { eaqiBand } from './airq';
 import { fetchPois, POI_NAMES, PoiError } from './poi';
 import { fetchForecast, ForecastError, type FetchPoint } from './openmeteo';
 import { floodLevel } from './flood';
+import { litresText, WATER_SOURCE, waterPlan } from './fieldguide';
 import type { Assessment } from './assess';
 import type { Derived } from './route';
 import type { Settings } from './settings';
@@ -177,6 +178,20 @@ export function renderPlanning(box: HTMLElement, ctx: PlanCtx, st: PlanState): v
       : h('p', {}, 'אין תחזית, ולכן אין רשימה. לחץ "עדכן תחזית".'),
     gear ? h('p', { class: 'muted small' }, 'הרשימה נגזרת מהתחזית ומהתוכנית בלבד. היא אינה מחליפה ציוד שהמסלול עצמו דורש (חבלים, מפה, ביגוד החלפה).') : null);
 
+  // ---------- מים ----------
+  const heatVals = a ? a.points.map((p) => p.heat.max).filter((v): v is number => v != null) : [];
+  const heatMax = heatVals.length ? Math.max(...heatVals) : null;
+  const wp = waterPlan((end - trip.plan.departUtc) / H, heatMax, settings.thresholds.heat[1]);
+  const waterSec = section('כמה מים לקחת', false,
+    !wp ? h('p', {}, 'אין משך טיול, ולכן אין חישוב.')
+      : h('div', {},
+        wp.litres != null
+          ? h('p', {}, h('b', { class: 'water-big' }, `לפחות ${litresText(wp.litres)} לאדם`), ` (${wp.heavy ? 'עומס חום כבד' : 'עומס חום רגיל'}, ${wp.beyondTable ? 'שורת 10 השעות' : `עד ${wp.bandH} שעות`}).`)
+          : h('p', {}, h('b', { class: 'water-big' }, `לפחות ${litresText(wp.normalL)} לאדם`), `, ובעומס חום כבד ${litresText(wp.heavyL)}. אין תחזית, ולכן מצב החום לא ידוע.`),
+        wp.beyondTable ? h('div', { class: 'note' }, 'הטיול ארוך מ-10 שעות, והטבלה הרשמית מסתיימת שם. הכמות שמוצגת היא ל-10 שעות בלבד: תכנן נקודות מילוי או מים נוספים.') : null,
+        h('p', { class: 'muted small' }, `המפתח: ליטר לאדם לשעת פעילות, וליטר ורבע בעומס חום כבד, כולל גיבוי. הוא נכתב לטיולי בתי ספר ואין בו מספר נפרד למבוגרים. "כבד" נקבע כאן לפי סף מדד אי-הנוחות שבהגדרות (${settings.thresholds.heat[1]})${heatMax != null ? `, והמדד המרבי החזוי במסלול הוא ${Math.round(heatMax)}` : ''}. המסמך מורה להתאים את הכמות לאופי המסלול ולכושר המשתתפים. `),
+        h('p', { class: 'muted small' }, 'מקור: ', ext(WATER_SOURCE.url, WATER_SOURCE.name), '.')));
+
   // ---------- מה השתנה ----------
   let changeSec: HTMLElement | null = null;
   if (trip.lastCheck && trip.prevCheck) {
@@ -249,5 +264,5 @@ export function renderPlanning(box: HTMLElement, ctx: PlanCtx, st: PlanState): v
         : h('p', {}, 'לא ידועה לנו תחזית מפולות רשמית לאזור הזה. בדוק מול מדריכים או רשויות מקומיות.'));
   }
 
-  set(box, h('h2', {}, 'תכנון חכם'), light, turn, when, gearSec, changeSec, poiSec, airSec, avSec);
+  set(box, h('h2', {}, 'תכנון חכם'), light, turn, when, gearSec, waterSec, changeSec, poiSec, airSec, avSec);
 }

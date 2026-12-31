@@ -3,6 +3,7 @@ import { icon } from './icons';
 import { h, set } from './dom';
 import { coords, emergencyFor, smsHref, sosText, type EmergencyInfo } from './share';
 import { routeTimeZone } from './route';
+import { AID_CARDS } from './fieldguide';
 
 const LAST_POS = 'tw-lastpos';
 
@@ -28,6 +29,18 @@ export function viewSos(app: HTMLElement): () => void {
       h('p', { class: 'muted small' }, `מקור: ${em.source}. הטבלה הוזנה ידנית ולא אומתה מחדש מול המקור הרשמי בגרסה הזו. בדוק את המספרים לפני טיול בחו"ל.`));
   }
 
+  function aid(em: EmergencyInfo) {
+    const il = em.country === 'ישראל';
+    return h('div', { class: 'card' }, h('h2', {}, 'עד שמגיעה עזרה'),
+      il ? null : h('div', { class: 'note' }, 'הכרטיסים לקוחים ממקורות ישראליים. מחוץ לישראל חייג למספר החירום המקומי שלמעלה.'),
+      ...AID_CARDS.map((c) => h('details', {}, h('summary', {}, c.title),
+        il ? h('a', { class: 'btn block sos-num', href: `tel:${c.call.n}` }, h('b', {}, c.call.n), ' ', c.call.label) : null,
+        ...c.quotes.map((q) => h('blockquote', { class: 'aid-quote' }, q)),
+        c.note ? h('p', { class: 'small' }, c.note) : null,
+        h('p', { class: 'muted small' }, c.quotes.length ? 'ציטוט מתוך: ' : 'למקור: ', h('a', { href: c.source.url, target: '_blank', rel: 'noopener' }, c.source.name), ...(c.extra ?? []).flatMap((x) => ['; ', h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.name)]), c.quotes.length ? '.' : ' (דורש רשת).'))),
+      h('p', { class: 'muted small' }, 'הציטוטים הם מילה במילה מהמקורות ואינם מחליפים הדרכה של מוקד החירום או קורס עזרה ראשונה.'));
+  }
+
   function render() {
     const p = fix ?? null;
     const em = emergencyFor(tzOf(p ?? saved));
@@ -48,6 +61,7 @@ export function viewSos(app: HTMLElement): () => void {
             saved ? h('div', { class: 'note' }, h('b', {}, 'מיקום אחרון שנשמר בניווט (לא עדכני, בלי שעה): '), h('span', { dir: 'ltr' }, coords(saved.lat, saved.lon))) : null),
         status ? h('div', { class: 'note', role: 'status' }, status) : null),
       numbers(em),
+      aid(em),
       h('div', { class: 'card' }, h('h2', {}, 'מה למסור'),
         h('ul', {}, h('li', {}, 'מה קרה וכמה נפגעים.'), h('li', {}, 'הקואורדינטות שלמעלה, או שם המסלול והק"מ.'), h('li', {}, 'כמה אנשים בקבוצה, ומה מצב המים והסוללה.')),
         h('p', { class: 'muted small' }, 'האפליקציה אינה מזעיקה עזרה בעצמה ואינה משדרת את המיקום שלך.')));

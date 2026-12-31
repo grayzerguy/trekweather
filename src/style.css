@@ -390,3 +390,5 @@ ol.steps li { margin-bottom: 4px; }
 .nav-home-text { flex: 1; min-width: 0; }
 .nav-home-text b { font-size: 1.35rem; font-weight: 800; }
 .nav-summary .nav-light span { display: inline; font-size: inherit; color: inherit; }
+.water-big { font-size: 1.25rem; font-weight: 800; }
+.aid-quote { margin: 8px 0; padding: 8px 12px; border-inline-start: 4px solid var(--l1); background: var(--bg); border-radius: 8px; font-size: 1.05rem; line-height: 1.5; }
