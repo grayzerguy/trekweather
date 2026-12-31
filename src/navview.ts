@@ -373,6 +373,15 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   const photoInput = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'hidden', 'aria-hidden': 'true', tabindex: '-1', onchange: () => void onPhoto() }) as HTMLInputElement;
   const photoBtn = h('button', { class: 'fab hidden', 'aria-label': 'צלם תמונה למסלול', onclick: () => photoInput.click() }, icon('camera', 26));
   const finishBox = h('div', { class: 'nav-finish hidden', role: 'alert' });
+  let view3d = false;
+  const btn3d = h('button', { class: 'fab d3', 'aria-label': 'תצוגת תלת־ממד', 'aria-pressed': 'false', onclick: () => {
+    if (!map) return;
+    if (!view3d && !map.set3d(true)) { say('אין במפה נתוני גובה לאזור הזה כרגע, ולכן אין תצוגת תלת־ממד.'); return; }
+    if (view3d) map.set3d(false);
+    view3d = !view3d;
+    btn3d.classList.toggle('on', view3d); btn3d.setAttribute('aria-pressed', String(view3d));
+    if (view3d) say('תלת־ממד: שתי אצבעות למעלה ולמטה משנות את זווית המבט. הגבהים מודגשים פי 1.5.');
+  } }, '3D');
   const fitBtn = trip ? h('button', { class: 'fab', 'aria-label': 'הצג את כל המסלול', onclick: () => { follow = false; settings.nav.headingUp = false; map?.setBearing(0); map?.fitRoute(); renderFabs(); } }, icon('fit', 26)) : null;
   const root = h('div', { class: 'nav' },
     mapEl,
@@ -382,7 +391,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       searchButton(() => map?.center() ?? null, (t) => { follow = false; renderFabs(); map?.showPlace(t); }),
       trip ? null : h('a', { class: 'btn icon', href: '#/settings', 'aria-label': 'הגדרות' }, icon('settings'))),
     alertBox, noteBox, officialPill, officialBox, measureBox, wxBox, finishBox, photoInput,
-    h('div', { class: 'nav-fabs' }, wxBtn, measureBtn, followBtn, compassBtn, fitBtn, photoBtn, recBtn),
+    h('div', { class: 'nav-fabs' }, wxBtn, measureBtn, followBtn, compassBtn, btn3d, fitBtn, photoBtn, recBtn),
     h('div', { class: 'nav-sheet' }, handle, summary, details),
   );
   document.documentElement.classList.add('navmode');

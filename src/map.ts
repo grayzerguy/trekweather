@@ -192,6 +192,9 @@ export interface RouteMap {
   set3d(on: boolean): boolean;
   /** טיסה לאורך קו (בתלת־ממד). onProgress מקבל את המרחק שעברנו במטרים; done נקרא בסיום. מחזיר פונקציה לעצירה. */
   flyAlong(lat: number[], lon: number[], durationMs: number, onProgress: (alongM: number) => void, done: () => void): () => void;
+  /** הקנבס של המפה, ורישום לפונקציה שנקראת מיד אחרי כל ציור שלו (להקלטת סרטון). מחזיר ביטול רישום. */
+  canvas(): HTMLCanvasElement;
+  onRender(cb: () => void): () => void;
   resize(): void;
   destroy(): void;
 }
@@ -890,6 +893,13 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
       };
       raf = requestAnimationFrame(frame);
       return () => { if (stopped) return; stopped = true; cancelAnimationFrame(raf); };
+    },
+    canvas() {
+      return map.getCanvas();
+    },
+    onRender(cb) {
+      map.on('render', cb);
+      return () => { map.off('render', cb); };
     },
     resize() {
       map.resize();

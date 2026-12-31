@@ -40,7 +40,7 @@ import { indexAtDistance } from './geo';
 import { snapshot } from './planning';
 import { fetchAir } from './airq';
 
-const VERSION = '1.14.0';
+const VERSION = '1.15.0';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -670,7 +670,17 @@ async function viewTrip(id: string) {
     }
   }
 
+  let view3d = false;
   function renderToggles() {
+    const cb3d = h('input', { type: 'checkbox' });
+    cb3d.checked = view3d;
+    cb3d.addEventListener('change', () => {
+      if (!map) { cb3d.checked = false; return; }
+      if (cb3d.checked && !map.set3d(true)) { cb3d.checked = false; return; }
+      if (!cb3d.checked) { map.set3d(false); setTimeout(() => map?.fitRoute(), 550); }
+      view3d = cb3d.checked;
+      renderToggles();
+    });
     const box = (label: string, key: 'hillshade' | 'contours' | 'trails' | 'slope' | 'snow') => {
       const input = h('input', { type: 'checkbox' });
       input.checked = !!settings.layers[key];
@@ -686,7 +696,8 @@ async function viewTrip(id: string) {
       });
       return h('label', {}, input, label);
     };
-    set(togglesBox, box('תבליט', 'hillshade'), box('קווי גובה', 'contours'), box('שבילים מסומנים', 'trails'), box('שיפועים תלולים', 'slope'), box('כיסוי שלג (לוויין)', 'snow'),
+    set(togglesBox, h('label', {}, cb3d, 'תלת־ממד'), box('תבליט', 'hillshade'), box('קווי גובה', 'contours'), box('שבילים מסומנים', 'trails'), box('שיפועים תלולים', 'slope'), box('כיסוי שלג (לוויין)', 'snow'),
+      view3d ? h('span', { class: 'muted small' }, 'תלת־ממד: שתי אצבעות למעלה ולמטה משנות את זווית המבט. הגבהים מודגשים פי 1.5.') : null,
       settings.layers.slope ? slopeLegend() : null,
       settings.layers.trails ? h('details', { class: 'muted small' }, h('summary', {}, 'מקרא שבילים ודרכים'), waysLegend()) : null,
       settings.layers.snow ? snowLegend() : null,
