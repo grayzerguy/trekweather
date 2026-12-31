@@ -1,6 +1,6 @@
 /** סיכום טיול: המסלול שהוקלט, הנתונים שלו, פרופיל הגובה והתמונות שצולמו בדרך. הכול מהטלפון, בלי רשת. */
 import { download, h, km, num, set } from './dom';
-import { startFlightRecorder, videoExt, videoMime } from './flyvideo';
+import { flightVideoControl } from './flyvideoui';
 import { parseGpx } from './gpx';
 import { icon } from './icons';
 import { createMap, type RouteMap } from './map';
@@ -113,65 +113,18 @@ export async function viewTrack(app: HTMLElement, id: string, settings: Settings
   const photoIdAt = (m: number) => { let cur = ''; for (const p of photoAt) if (p.m <= m + 30) cur = p.id; return cur; };
 
   // ---------- סרטון ----------
-  let videoBusy = false, videoCancel: (() => void) | null = null;
-  const videoBox = h('div', {});
-  const mime = videoMime();
-  const btnVideo = h('button', { onclick: () => void makeVideo() }, icon('record', 18), 'צור סרטון מהטיסה');
-  async function makeVideo() {
-    if (videoBusy) { videoCancel?.(); return; }
-    if (!map || !mime) return;
-    stopFlight();
-    if (!toggle3d(true)) return;
-    videoBusy = true;
-    let cancelled = false, stop: (() => void) | null = null, rec: ReturnType<typeof startFlightRecorder> | null = null, off: (() => void) | null = null;
-    const m = map;
-    videoCancel = () => { cancelled = true; stop?.(); };
-    btnVideo.replaceChildren(icon('stop', 18), 'בטל');
-    btn3d.disabled = true; btnFly.disabled = true;
-    const say2 = (t: string) => set(videoBox, h('div', { class: 'note', role: 'status' }, t));
-    const fly = (ms: number, on: (mm: number) => void) => new Promise<void>((res) => { stop = m.flyAlong(track!.lat, track!.lon, ms, on, res); const prev = stop; stop = () => { prev(); res(); }; });
-    try {
+  const video = flightVideoControl({
+    map: () => map, lat: track.lat, lon: track.lon, totalM: s.distanceM, flightMs: flightMs(),
+    title: track.name, fileBase: fileName(track.name),
+    subtitle: statLines(s).filter(([l]) => l === 'מרחק' || l === 'זמן כולל' || l === 'עלייה').map(([l, v]) => `${l} ${v}`).join(' · '),
+    prepare: () => { stopFlight(); return toggle3d(true); },
+    loadPhotos: async () => {
       const bmps = new Map<string, ImageBitmap>();
       for (const p of photos) { const b = await getTrackPhoto(p.id); if (b) try { bmps.set(p.id, await createImageBitmap(b)); } catch { /* תמונה פגומה */ } }
-      const ms = Math.min(60000, flightMs());
-      // מעבר מהיר ראשון, בלי הקלטה, כדי שהמפה של כל המסלול תיטען לפני שמצלמים
-      say2('מכין את המפה לאורך המסלול…');
-      await fly(Math.max(5000, ms / 3), () => {});
-      if (cancelled) return;
-      await new Promise<void>((res) => { const t = setTimeout(res, 4000); m.whenIdle(() => { clearTimeout(t); res(); }); m.resize(); });
-      if (cancelled) return;
-      const sub = statLines(s).filter(([l]) => l === 'מרחק' || l === 'זמן כולל' || l === 'עלייה').map(([l, v]) => `${l} ${v}`).join(' · ');
-      let prog = 0;
-      rec = startFlightRecorder(m.canvas(), mime, track!.name, sub, '© OpenStreetMap · OpenFreeMap · Mapterhorn · TrekWeather');
-      const r = rec;
-      off = m.onRender(() => r.frame(bmps.get(photoIdAt(prog * s.distanceM)) ?? null, prog));
-      await fly(ms, (mm) => { prog = s.distanceM > 0 ? mm / s.distanceM : 1; say2(`מקליט סרטון… ${Math.round(prog * 100)}%. השאר את המסך הזה פתוח.`); });
-      off(); off = null;
-      if (cancelled) { r.cancel(); return; }
-      const blob = await r.finish();
-      rec = null;
-      const file = new File([blob], `${fileName(track!.name)}.${videoExt(mime)}`, { type: blob.type });
-      const url = URL.createObjectURL(blob);
-      urls.set('video:' + Date.now(), url);
-      const canShareFile = typeof navigator.share === 'function' && (navigator as any).canShare?.({ files: [file] });
-      // השיתוף דורש לחיצה חדשה: הדפדפן אינו מרשה לפתוח את תפריט השיתוף אחרי המתנה ארוכה
-      set(videoBox, h('div', { class: 'note', role: 'status' },
-        h('b', {}, 'הסרטון מוכן'), ` (${(blob.size / 1e6).toFixed(1)}MB, ${videoExt(mime).toUpperCase()})`,
-        h('video', { src: url, controls: '', playsinline: '', class: 'fly-video' }),
-        h('div', { class: 'row', style: 'margin-top:8px' },
-          canShareFile ? h('button', { class: 'primary', onclick: async () => { try { await navigator.share({ files: [file] }); } catch { /* המשתמש ביטל */ } } }, 'שתף את הסרטון') : null,
-          h('a', { class: 'btn', href: url, download: file.name }, 'שמור כקובץ')),
-        videoExt(mime) === 'webm' ? h('div', { class: 'muted small' }, 'הדפדפן הזה מקליט בפורמט WebM, שלא תמיד מתנגן בוואטסאפ או באייפון.') : null));
-    } catch (e) {
-      say2('יצירת הסרטון נכשלה: ' + ((e as Error).message || 'שגיאה'));
-    } finally {
-      off?.(); rec?.cancel();
-      if (cancelled) set(videoBox);
-      videoBusy = false; videoCancel = null;
-      btnVideo.replaceChildren(icon('record', 18), 'צור סרטון מהטיסה');
-      btn3d.disabled = false; btnFly.disabled = false;
-    }
-  }
+      return (m) => bmps.get(photoIdAt(m)) ?? null;
+    },
+    onBusy: (b) => { btn3d.disabled = b; btnFly.disabled = b; },
+  });
 
   function toggleFly() {
     if (stopFly) return stopFlight();
@@ -239,8 +192,7 @@ export async function viewTrack(app: HTMLElement, id: string, settings: Settings
       h('div', { class: 'stats track-stats' }, ...statLines(s).map(([label, value]) => h('div', {}, h('span', { class: 'muted small' }, label), h('b', {}, num(value))))),
       s.ascentM == null ? h('div', { class: 'muted small' }, 'אין מספיק נתוני גובה מה-GPS לחישוב עלייה וירידה.') : h('div', { class: 'muted small' }, 'עלייה וירידה מגובה ה-GPS, שאינו מדויק כמו מפת גבהים.')),
     mapNote, h('div', { class: 'map-wrap' }, mapEl, flyPhoto),
-    h('div', { class: 'row', style: 'margin:8px 0' }, btn3d, btnFly, mime ? btnVideo : null), flyNote, videoBox,
-    mime ? null : h('div', { class: 'muted small' }, 'הדפדפן הזה אינו תומך בהקלטת סרטון. אפשר להקליט את המסך בזמן הטיסה.'),
+    h('div', { class: 'row', style: 'margin:8px 0' }, btn3d, btnFly, video.button), flyNote, video.box, video.note,
     d.hasEle ? h('div', { class: 'card' }, h('h2', {}, 'פרופיל גובה'), canvas) : null,
     h('div', { class: 'card' }, h('h2', {}, `תמונות מהדרך${photos.length ? ` (${photos.length})` : ''}`), gallery,
       h('div', { class: 'muted small' }, 'התמונות שמורות בטלפון הזה בלבד: הן אינן עוברות בסנכרון ואינן בקובץ הגיבוי.')),
@@ -260,5 +212,5 @@ export async function viewTrack(app: HTMLElement, id: string, settings: Settings
   map = await createMap(mapEl, trip, d, settings.layers, (msg) => set(mapNote, h('div', { class: 'note' }, msg)), (msg) => set(mapNote, h('div', { class: 'note' }, msg)));
   markPhotos();
   void status;
-  return () => { videoCancel?.(); stopFly?.(); removeEventListener('resize', draw); for (const u of urls.values()) URL.revokeObjectURL(u); };
+  return () => { video.cancel(); stopFly?.(); removeEventListener('resize', draw); for (const u of urls.values()) URL.revokeObjectURL(u); };
 }
