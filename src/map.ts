@@ -155,6 +155,8 @@ export interface RouteMap {
   setTrack(lat: number[], lon: number[]): void;
   /** מרכז התצוגה הנוכחית: [lat, lon] */
   center(): [number, number];
+  /** רמת הזום הנוכחית של המפה */
+  zoom(): number;
   /** גבולות התצוגה: [מערב, דרום, מזרח, צפון] */
   bounds(): [number, number, number, number];
   /** סמלי ברק בנקודות שבהן נחזית סופת רעמים. רשימה ריקה מסירה אותם. */
@@ -757,6 +759,7 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
       const c = map.getCenter();
       return [c.lat, c.lng];
     },
+    zoom() { return map.getZoom(); },
     bounds() { const b = map.getBounds(); return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]; },
     setThunder(pts) {
       for (const m of thunderMarkers) m.remove();

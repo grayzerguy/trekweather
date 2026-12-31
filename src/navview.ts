@@ -1,3 +1,4 @@
+import { aerialButton } from './aerial';
 /** מסך הניווט: מפה במסך מלא, מיקום וכיוון, התראת ירידה מהמסלול, הקלטה, ולוח תחתון עם התקדמות ומזג אוויר */
 import { clampRouteWidth } from './settings';
 import { icon } from './icons';
@@ -783,6 +784,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
         toggle('מפה כהה (פחות סנוור, חוסך סוללה במסך OLED)', !!settings.nav.dark, (v) => { settings.nav.dark = v; map?.setDark(v); save(); }),
         toggle('צליל התראה', settings.nav.sound, (v) => { settings.nav.sound = v; if (v) unlockAudio(); save(); }),
         wakeState === 'unsupported' ? null : toggle('השאר מסך דלוק', settings.nav.keepAwake, (v) => { settings.nav.keepAwake = v; save(); if (v) void acquireWake(); else releaseWake(); })),
+      aerialButton(() => { if (!map) return null; const c = map.center(); return { lat: c[0], lon: c[1], zoom: map.zoom() }; }),
       manual
         ? h('button', { class: 'block', style: 'margin-bottom:8px', onclick: () => { manual = false; fix = null; near = null; map?.setPosition(null); notice = ''; render(); } }, 'חזור למיקום מה-GPS')
         : h('button', { class: 'block', style: 'margin-bottom:8px', onclick: () => { picking = true; expanded = false; render(); } }, 'סמן ידנית איפה אני (כשה-GPS לא אמין)'),

@@ -10,6 +10,7 @@ type FetchFn = NonNullable<FetchOptions['fetchFn']>;
 import { modelLabel, type Settings, type Thresholds } from './settings';
 import { haversine } from './geo';
 import { windyUrl } from './share';
+import { govmapAerialUrl } from './aerial';
 import { fmtAge, fmtTime, localParts } from './tz';
 import type { Forecast } from './types';
 
@@ -173,6 +174,7 @@ function body(w: PointWx, label: string, now: number, compare: boolean, setCompa
     if (key && key !== lastKey && hazards.length < 4) hazards.push(`${i === 0 ? 'עכשיו' : `${dayName(r.arriveUtc, w.tz)} ${fmtTime(r.arriveUtc, w.tz)}`}: ${r.hazards.map((x) => x.text).join(', ')}`);
     lastKey = key;
   });
+  const aerial = govmapAerialUrl(w.lat, w.lon, 16);
   return h('div', {}, head, savedNote,
     cur.missing ? h('div', { class: 'note' }, 'אין נתון לשעה הנוכחית.') : h('div', { class: 'wx-now' },
       h('span', { class: 'ico' }, wxIconEl(w.codes[0], isNight(cur.arriveUtc, w.lat, w.lon), 34)),
@@ -207,5 +209,6 @@ function body(w: PointWx, label: string, now: number, compare: boolean, setCompa
     !hasCloud ? h('div', { class: 'sub muted' }, 'אין נתוני עננות בתחזית הזו (נשמרה לפני שנוספו). רענן כשיש רשת.') : null,
     h('div', { class: 'sub muted' }, 'החץ מראה לאן הרוח נושבת. ', `Open-Meteo, חציון של ${w.forecast.models.map(modelLabel).join(', ')}. נמשך ${fmtAge(age)}. שעון ${w.tz}. `,
       'התחזית היא לנקודה עצמה, בלי בדיקת גשם במעלה האגן ובלי אזהרות רשמיות. ', w.saved ? null : 'נשמרה בטלפון לשימוש בלי רשת. ',
-      h('a', { href: windyUrl(w.lat, w.lon), target: '_blank', rel: 'noopener' }, 'Windy.com')));
+      h('a', { href: windyUrl(w.lat, w.lon), target: '_blank', rel: 'noopener' }, 'Windy.com'),
+      aerial ? ' · ' : null, aerial ? h('a', { href: aerial, target: '_blank', rel: 'noopener' }, 'תצלום אוויר ב-GovMap') : null));
 }

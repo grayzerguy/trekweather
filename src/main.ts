@@ -1,3 +1,4 @@
+import { aerialButton } from './aerial';
 import { syncSettingsCard, takePairLink } from './syncui';
 import { startAutoSync } from './syncauto';
 import { icon } from './icons';
@@ -39,7 +40,7 @@ import { indexAtDistance } from './geo';
 import { snapshot } from './planning';
 import { fetchAir } from './airq';
 
-const VERSION = '1.11.1';
+const VERSION = '1.12.0';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -924,7 +925,9 @@ async function viewTrip(id: string) {
       } }, 'מחק טיול'));
   const panes: { id: string; label: string; el: HTMLElement }[] = [
     { id: 'route', label: 'מסלול', el: h('div', { class: 'tabpane' },
-      mapNote, mapWrap, wxPanel, legend, togglesBox, statsBox,
+      mapNote, mapWrap, wxPanel, legend, togglesBox,
+      aerialButton(() => { if (!map) return null; const c = map.center(); return { lat: c[0], lon: c[1], zoom: map.zoom() }; }),
+      statsBox,
       h('div', { class: 'card' }, h('h2', {}, 'פרופיל גובה'), canvas, d.hasEle ? effortLegend() : null, readout),
       gpsBox, manageRow) },
     { id: 'wx', label: 'תחזית', el: h('div', { class: 'tabpane' },

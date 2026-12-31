@@ -4,6 +4,7 @@ import { h, set } from './dom';
 import { deleteMyPoint, getMyPhoto, newPointId, saveMyPoint, shrinkPhoto, type MyPoint } from './mypoints';
 import { KIND_NAMES } from './places';
 import { driveLinks } from './share';
+import { govmapAerialUrl } from './aerial';
 import { fetchArticles, fetchPhotos, WikiError, type WikiArticle, type WikiPhoto } from './wiki';
 
 export interface PoiTarget { name: string; kind?: string; lat: number; lon: number; mine?: MyPoint }
@@ -97,6 +98,7 @@ export function openPoiCard(t: PoiTarget, opt: PoiOptions) {
   function render() {
     const title = mine?.name || t.name || 'נקודה במפה';
     const links = driveLinks(t.lat, t.lon);
+    const aerial = govmapAerialUrl(t.lat, t.lon, 16);
     set(body,
       h('div', { class: 'poi-head' }, h('h2', {}, title), h('button', { class: 'btn', 'aria-label': 'סגור', onclick: close }, icon('close'))),
       h('div', { class: 'muted small' }, mine ? 'נקודה שלי' : t.kind ? KIND_NAMES[t.kind] ?? POI_KINDS[t.kind] ?? '' : '', ` · ${t.lat.toFixed(5)}, ${t.lon.toFixed(5)}`),
@@ -111,6 +113,7 @@ export function openPoiCard(t: PoiTarget, opt: PoiOptions) {
         h('a', { class: 'btn small', href: links.waze, target: '_blank', rel: 'noopener' }, 'Waze'),
         h('a', { class: 'btn small', href: links.google, target: '_blank', rel: 'noopener', 'aria-label': 'Google Maps' }, 'Google'),
         h('a', { class: 'btn small', href: links.apple, target: '_blank', rel: 'noopener', 'aria-label': 'מפות Apple' }, 'Apple')) : null,
+      !editing && aerial ? h('div', { class: 'row poi-drive' }, h('a', { class: 'btn small', href: aerial, target: '_blank', rel: 'noopener' }, 'תצלום אוויר ב-GovMap')) : null,
       !editing ? wikiSection() : null);
   }
 
