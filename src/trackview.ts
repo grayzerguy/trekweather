@@ -1,0 +1,158 @@
+/** סיכום טיול: המסלול שהוקלט, הנתונים שלו, פרופיל הגובה והתמונות שצולמו בדרך. הכול מהטלפון, בלי רשת. */
+import { download, h, km, num, set } from './dom';
+import { parseGpx } from './gpx';
+import { icon } from './icons';
+import { createMap, type RouteMap } from './map';
+import { trackToGpx, type Track } from './nav';
+import { statLines, summaryStats, type SummaryStats } from './tracksummary';
+import { drawProfile } from './profile';
+import { derive, tripFromGpx } from './route';
+import type { Settings } from './settings';
+import { deleteTrack, listTracks, putTrip } from './store';
+import { deleteTrackPhoto, deleteTrackPhotos, getTrackPhoto, listTrackPhotos, photoAlongM, type TrackPhoto } from './trackphotos';
+import { fmtDayTime, fmtTime } from './tz';
+import { routeTimeZone } from './route';
+
+const fileName = (name: string) => name.replace(/[^\w\u0590-\u05ff -]+/g, '_') || 'track';
+
+/** תמונת סיכום לשיתוף: שם, נתונים, קו המסלול ועד ארבע תמונות. בלי מפת רקע, כדי שלא תהיה תלויה ברשת. */
+export async function summaryPicture(track: Track, s: SummaryStats, tz: string, photos: { bmp: ImageBitmap }[]): Promise<Blob | null> {
+  const W = 1080, P = 56, c = document.createElement('canvas');
+  const shown = photos.slice(0, 4);
+  const cell = shown.length ? Math.floor((W - 2 * P - 16) / 2) : 0;
+  const rows = Math.ceil(shown.length / 2);
+  const lines = statLines(s);
+  const statsH = Math.ceil(lines.length / 2) * 104;
+  const sketchH = 560;
+  c.width = W; c.height = 210 + statsH + sketchH + 40 + rows * (cell + 16) + 90;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.direction = 'rtl'; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+  const X = W - P;
+  ctx.fillStyle = '#111418'; ctx.font = '800 60px system-ui, sans-serif';
+  ctx.fillText(track.name.slice(0, 32), X, 48, W - 2 * P);
+  ctx.fillStyle = '#5b6470'; ctx.font = '500 36px system-ui, sans-serif';
+  ctx.fillText(fmtDayTime(track.startedAt, tz), X, 130, W - 2 * P);
+  let y = 210;
+  lines.forEach(([label, value], i) => {
+    const x = i % 2 === 0 ? X : W / 2 - 8, yy = y + Math.floor(i / 2) * 104;
+    ctx.fillStyle = '#5b6470'; ctx.font = '400 30px system-ui, sans-serif'; ctx.fillText(label, x, yy);
+    ctx.fillStyle = '#111418'; ctx.font = '700 46px system-ui, sans-serif'; ctx.fillText(value, x, yy + 36);
+  });
+  y += statsH;
+  // קו המסלול, בקנה מידה אחיד לשני הצירים
+  ctx.fillStyle = '#f1f4f2'; ctx.fillRect(P, y, W - 2 * P, sketchH);
+  const n = track.lat.length;
+  if (n > 1) {
+    const lat0 = track.lat.reduce((a, b) => a + b, 0) / n, kx = Math.cos((lat0 * Math.PI) / 180);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let i = 0; i < n; i++) { const x = track.lon[i] * kx, yy = track.lat[i]; minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, yy); maxY = Math.max(maxY, yy); }
+    const pad = 40, sc = Math.min((W - 2 * P - 2 * pad) / Math.max(maxX - minX, 1e-6), (sketchH - 2 * pad) / Math.max(maxY - minY, 1e-6));
+    const ox = P + (W - 2 * P - (maxX - minX) * sc) / 2, oy = y + (sketchH - (maxY - minY) * sc) / 2;
+    const px = (i: number): [number, number] => [ox + (track.lon[i] * kx - minX) * sc, oy + (maxY - track.lat[i]) * sc];
+    ctx.strokeStyle = '#1b7f3b'; ctx.lineWidth = 8; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath(); for (let i = 0; i < n; i++) { const [a, b] = px(i); if (i) ctx.lineTo(a, b); else ctx.moveTo(a, b); } ctx.stroke();
+    const dot = (i: number, color: string) => { const [a, b] = px(i); ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(a, b, 16, 0, 7); ctx.fill(); ctx.fillStyle = color; ctx.beginPath(); ctx.arc(a, b, 11, 0, 7); ctx.fill(); };
+    dot(0, '#1b7f3b'); dot(n - 1, '#b00020');
+  }
+  y += sketchH + 40;
+  shown.forEach(({ bmp }, i) => {
+    const x = P + (i % 2) * (cell + 16), yy = y + Math.floor(i / 2) * (cell + 16);
+    const k = Math.max(cell / bmp.width, cell / bmp.height), sw = cell / k, sh = cell / k;
+    ctx.drawImage(bmp, (bmp.width - sw) / 2, (bmp.height - sh) / 2, sw, sh, x, yy, cell, cell);
+  });
+  y += rows * (cell + 16);
+  ctx.fillStyle = '#5b6470'; ctx.font = '400 30px system-ui, sans-serif';
+  ctx.fillText('TrekWeather · מסלול מוקלט מ-GPS. ירוק: התחלה, אדום: סיום.', X, y + 10, W - 2 * P);
+  return new Promise((res) => c.toBlob((b) => res(b), 'image/jpeg', 0.88));
+}
+
+export async function viewTrack(app: HTMLElement, id: string, settings: Settings, topBar: (title: string) => HTMLElement): Promise<() => void> {
+  const track = (await listTracks().catch(() => [] as Track[])).find((t) => t.id === id && t.endedAt != null);
+  if (!track || track.lat.length < 2) {
+    set(app, topBar('סיכום טיול'), h('div', { class: 'card' }, 'ההקלטה לא נמצאה בטלפון הזה.'));
+    return () => {};
+  }
+  const tz = routeTimeZone(track.lat[0], track.lon[0]);
+  const s = summaryStats(track);
+  // המסלול המוקלט כטיול זמני, רק בשביל המפה ופרופיל הגובה. הוא אינו נשמר.
+  const trip = tripFromGpx(parseGpx(trackToGpx(track), track.name), settings);
+  const d = derive(trip, settings);
+  let photos = await listTrackPhotos(id);
+  const urls = new Map<string, string>();
+  let map: RouteMap | null = null;
+  let status = '';
+
+  const mapEl = h('div', { id: 'map', dir: 'ltr' });
+  const mapNote = h('div', {});
+  const canvas = h('canvas', { class: 'profile', role: 'img', 'aria-label': 'פרופיל הגובה של המסלול שהוקלט' });
+  const gallery = h('div', {});
+  const statusBox = h('div', { class: 'muted small', role: 'status' });
+  const say = (t: string) => { status = t; statusBox.textContent = t; };
+
+  async function renderGallery() {
+    if (!photos.length) {
+      set(gallery, h('p', { class: 'muted small' }, 'לא צולמו תמונות בהקלטה הזו. בזמן הקלטה מופיע במסך הניווט כפתור מצלמה.'));
+      return;
+    }
+    const figs: Node[] = [];
+    for (const [i, p] of photos.entries()) {
+      if (!urls.has(p.id)) { const b = await getTrackPhoto(p.id); if (b) urls.set(p.id, URL.createObjectURL(b)); }
+      const url = urls.get(p.id);
+      figs.push(h('figure', {},
+        url ? h('img', { src: url, alt: `תמונה ${i + 1}`, loading: 'lazy' }) : h('div', { class: 'muted small' }, 'התמונה לא נמצאה'),
+        h('figcaption', {}, num(`${i + 1} · ${fmtTime(p.t, tz)} · ק"מ ${km(photoAlongM(track!, p.t))}`), ' ',
+          h('button', { class: 'link small', onclick: async () => { if (!confirm('למחוק את התמונה?')) return; photos = await deleteTrackPhoto(id, p.id); markPhotos(); await renderGallery(); } }, 'מחק'))));
+    }
+    set(gallery, h('div', { class: 'poi-photos track-photos' }, ...figs));
+  }
+  const markPhotos = () => map?.setMyPoints(photos.map((p: TrackPhoto, i) => ({ id: p.id, name: `תמונה ${i + 1}`, lat: p.lat, lon: p.lon })));
+
+  async function sharePicture() {
+    say('מכין תמונה…');
+    const bmps: { bmp: ImageBitmap }[] = [];
+    for (const p of photos.slice(0, 4)) { const b = await getTrackPhoto(p.id); if (b) try { bmps.push({ bmp: await createImageBitmap(b) }); } catch { /* תמונה פגומה: מדלגים */ } }
+    const blob = await summaryPicture(track!, s, tz, bmps);
+    if (!blob) return say('יצירת התמונה נכשלה.');
+    const file = new File([blob], `${fileName(track!.name)}.jpg`, { type: 'image/jpeg' });
+    say('');
+    if (typeof navigator.share === 'function' && (navigator as any).canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); } catch { /* המשתמש ביטל */ }
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = h('a', { href: url, download: file.name });
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    say('התמונה ירדה כקובץ.');
+  }
+
+  set(app,
+    topBar(track.name),
+    h('div', { class: 'card' },
+      h('div', { class: 'muted small' }, `${fmtDayTime(track.startedAt, tz)} עד ${fmtTime(track.endedAt ?? track.t[track.t.length - 1], tz)}`),
+      h('div', { class: 'stats track-stats' }, ...statLines(s).map(([label, value]) => h('div', {}, h('span', { class: 'muted small' }, label), h('b', {}, num(value))))),
+      s.ascentM == null ? h('div', { class: 'muted small' }, 'אין מספיק נתוני גובה מה-GPS לחישוב עלייה וירידה.') : h('div', { class: 'muted small' }, 'עלייה וירידה מגובה ה-GPS, שאינו מדויק כמו מפת גבהים.')),
+    mapNote, h('div', { class: 'map-wrap' }, mapEl),
+    d.hasEle ? h('div', { class: 'card' }, h('h2', {}, 'פרופיל גובה'), canvas) : null,
+    h('div', { class: 'card' }, h('h2', {}, `תמונות מהדרך${photos.length ? ` (${photos.length})` : ''}`), gallery,
+      h('div', { class: 'muted small' }, 'התמונות שמורות בטלפון הזה בלבד: הן אינן עוברות בסנכרון ואינן בקובץ הגיבוי.')),
+    h('div', { class: 'card' }, h('h2', {}, 'שיתוף ושמירה'),
+      h('div', { class: 'row' },
+        h('button', { class: 'primary', onclick: () => void sharePicture() }, icon('camera', 20), 'שתף תמונת סיכום'),
+        h('button', { onclick: () => download(`${fileName(track.name)}.gpx`, trackToGpx(track), 'application/gpx+xml') }, 'ייצא GPX'),
+        h('button', { onclick: async () => { await putTrip(trip); location.hash = `#/trip/${trip.id}`; } }, 'שמור כמסלול')),
+      statusBox,
+      h('div', { class: 'muted small' }, 'תמונת הסיכום כוללת את קו המסלול, הנתונים ועד ארבע התמונות הראשונות. שום דבר לא נשלח בלי לחיצה שלך.'),
+      h('button', { class: 'danger', style: 'margin-top:12px', onclick: async () => { if (!confirm(`למחוק את "${track.name}" ואת התמונות שלה?`)) return; await deleteTrackPhotos(id); await deleteTrack(id); location.hash = '#/trips'; } }, 'מחק הקלטה ותמונות')),
+  );
+  await renderGallery();
+  const draw = () => { if (!d.hasEle) return; try { drawProfile(canvas, d, [], null); } catch { /* אין גבהים */ } };
+  draw();
+  addEventListener('resize', draw);
+  map = await createMap(mapEl, trip, d, settings.layers, (msg) => set(mapNote, h('div', { class: 'note' }, msg)), (msg) => set(mapNote, h('div', { class: 'note' }, msg)));
+  markPhotos();
+  void status;
+  return () => { removeEventListener('resize', draw); for (const u of urls.values()) URL.revokeObjectURL(u); };
+}

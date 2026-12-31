@@ -14,7 +14,8 @@ import { createMap, fetchDemTile, type RouteMap } from './map';
 import { addFix, compassName, OffRouteMonitor, OFF_ROUTE_DEFAULTS, recentSpeedKmh, remaining, smoothAngle, trackStats, trackToGpx, type GpsFix, type Track, JumpDetector } from './nav';
 import { addSaved, buildWx, fetchPointWx, nearestSaved, renderPointWx, SAVED_WX_KEY, type PointWx, type SavedWx } from './pointwx';
 import { ForecastError } from './openmeteo';
-import { listMyPoints, type MyPoint } from './mypoints';
+import { listMyPoints, shrinkPhoto, type MyPoint } from './mypoints';
+import { addTrackPhoto, listTrackPhotos, shouldOfferFinish } from './trackphotos';
 import { closePoiCard, openPoiCard } from './poiui';
 import { alongRoute, ascDesc, measureStats, walkMinutes } from './measure';
 import { fetchGraph, routingBbox, RouterError, type Graph } from './router';
@@ -115,6 +116,10 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   }
   let recDirty = 0;
   let recSavedAt = Date.now();
+  let photoCount = 0;
+  // הצעה לסיים את ההקלטה בסוף המסלול: מוצגת פעם אחת בכל הקלטה
+  let finishOffer = false, finishAsked = false;
+  if (rec) photoCount = (await listTrackPhotos(rec.id).catch(() => [])).length;
 
   // ---------- מבנה המסך ----------
   const mapEl = h('div', { id: 'map', dir: 'ltr' });
@@ -364,6 +369,10 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   const needle = h('span', { class: 'needle' }, h('i', {}), 'N');
   const compassBtn = h('button', { class: 'fab compass', 'aria-label': 'כיוון המפה', onclick: () => onCompass() }, needle);
   const recBtn = h('button', { class: 'fab rec', 'aria-label': 'הקלטת מסלול', onclick: () => onRecord() }, icon('record', 26));
+  // צילום בזמן הקלטה: המצלמה של הטלפון נפתחת דרך שדה קובץ, והתמונה נשמרת מוקטנת עם המיקום הנוכחי
+  const photoInput = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'hidden', 'aria-hidden': 'true', tabindex: '-1', onchange: () => void onPhoto() }) as HTMLInputElement;
+  const photoBtn = h('button', { class: 'fab hidden', 'aria-label': 'צלם תמונה למסלול', onclick: () => photoInput.click() }, icon('camera', 26));
+  const finishBox = h('div', { class: 'nav-finish hidden', role: 'alert' });
   const fitBtn = trip ? h('button', { class: 'fab', 'aria-label': 'הצג את כל המסלול', onclick: () => { follow = false; settings.nav.headingUp = false; map?.setBearing(0); map?.fitRoute(); renderFabs(); } }, icon('fit', 26)) : null;
   const root = h('div', { class: 'nav' },
     mapEl,
@@ -372,8 +381,8 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       h('div', { class: 'nav-title' }, trip ? trip.name : 'TrekWeather'),
       searchButton(() => map?.center() ?? null, (t) => { follow = false; renderFabs(); map?.showPlace(t); }),
       trip ? null : h('a', { class: 'btn icon', href: '#/settings', 'aria-label': 'הגדרות' }, icon('settings'))),
-    alertBox, noteBox, officialPill, officialBox, measureBox, wxBox,
-    h('div', { class: 'nav-fabs' }, wxBtn, measureBtn, followBtn, compassBtn, fitBtn, recBtn),
+    alertBox, noteBox, officialPill, officialBox, measureBox, wxBox, finishBox, photoInput,
+    h('div', { class: 'nav-fabs' }, wxBtn, measureBtn, followBtn, compassBtn, fitBtn, photoBtn, recBtn),
     h('div', { class: 'nav-sheet' }, handle, summary, details),
   );
   document.documentElement.classList.add('navmode');
@@ -540,6 +549,9 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
           notice = 'הגעת לסוף המסלול.';
           beep(1, 660);
         }
+        if (rec && !finishAsked && shouldOfferFinish(d.totalM, near.alongM, near.offM, fix.accuracyM, trackStats(rec).distanceM)) {
+          finishAsked = true; finishOffer = true; notice = '';
+        }
       }
     }
     if (rec && !suspect && addFix(rec, fix)) {
@@ -571,6 +583,23 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     checkMilitary();
     render();
   }
+  async function onPhoto() {
+    const file = photoInput.files?.[0];
+    photoInput.value = '';
+    if (!file || !rec) return;
+    // המיקום: הקריאה האחרונה מה-GPS, ואם אין, הנקודה האחרונה שהוקלטה
+    const n = rec.lat.length;
+    const at = fix ? { lat: fix.lat, lon: fix.lon } : n ? { lat: rec.lat[n - 1], lon: rec.lon[n - 1] } : null;
+    if (!at) { say('אין עדיין מיקום, ולכן התמונה לא נשמרה. נסה שוב כשתופיע הנקודה הכחולה.'); return; }
+    try {
+      const list = await addTrackPhoto(rec.id, await shrinkPhoto(file), at.lat, at.lon, Date.now());
+      photoCount = list.length;
+      say(`התמונה נשמרה במסלול (${photoCount}). היא תופיע בסיכום הטיול.`);
+    } catch (e) {
+      say('התמונה לא נשמרה: ' + ((e as Error).message || 'שגיאה') );
+    }
+  }
+  function say(text: string) { notice = text; render(); setTimeout(() => { if (notice === text) { notice = ''; render(); } }, 8000); }
   async function onBacktrack() {
     if (!rec || rec.lat.length < 2) return;
     flushRec();
@@ -620,12 +649,14 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       rec = null;
       void putTrack(done).catch(() => {});
       savedTrack = done.lat.length > 1 ? done : null;
+      finishOffer = false;
       notice = done.lat.length > 1 ? '' : 'ההקלטה נעצרה. לא נקלטו נקודות מדויקות מספיק, ולכן לא נשמר מסלול.';
       expanded = true;
     } else {
       const now = Date.now();
       rec = { id: `trk-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`, tripId: trip?.id ?? null, name: `הקלטה ${fmtDayTime(now, tz)}`, startedAt: now, endedAt: null, lat: [], lon: [], ele: [], t: [] };
       savedTrack = null;
+      photoCount = 0; finishOffer = false; finishAsked = false;
       map?.setTrack([], []);
       if (fix) addFix(rec, fix);
       flushRec();
@@ -652,6 +683,15 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     recBtn.classList.toggle('on', !!rec);
     recBtn.replaceChildren(icon(rec ? 'stop' : 'record', 26));
     recBtn.setAttribute('aria-label', rec ? 'עצור הקלטה' : 'הקלט מסלול');
+    photoBtn.classList.toggle('hidden', !rec);
+    finishBox.classList.toggle('hidden', !(finishOffer && rec));
+    if (finishOffer && rec && !finishBox.childElementCount) {
+      set(finishBox, h('b', {}, 'הגעת לסוף המסלול.'), ' לסיים את ההקלטה ולראות את סיכום הטיול?',
+        h('div', { class: 'row', style: 'margin-top:8px' },
+          h('button', { class: 'primary', onclick: () => { const id = rec?.id; onRecord(); if (id && savedTrack) location.hash = `#/track/${id}`; } }, 'סיים הקלטה'),
+          h('button', { onclick: () => { finishOffer = false; render(); } }, 'המשך להקליט')));
+    }
+    if (!(finishOffer && rec)) finishBox.replaceChildren();
   }
   function renderSummary() {
     const now = Date.now();
@@ -758,6 +798,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       const st = trackStats(t);
       parts.push(h('div', { class: 'nav-rec' }, h('b', {}, 'ההקלטה נשמרה בטלפון'), ` ${dist(st.distanceM)} · ${fmtDuration(st.elapsedMs)}`,
         h('div', { class: 'row', style: 'margin-top:8px' },
+          h('a', { class: 'btn primary', href: `#/track/${t.id}` }, 'סיכום הטיול'),
           h('button', { onclick: () => exportTrack(t) }, 'ייצא GPX'),
           h('button', { onclick: async () => { location.hash = `#/trip/${await trackToTrip(t, settings)}`; } }, 'שמור כמסלול'))));
     }

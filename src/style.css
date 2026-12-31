@@ -370,3 +370,9 @@ ol.steps li { margin-bottom: 4px; }
 .radar-bar .rb-btn:disabled { opacity: .35; }
 .radar-bar .rb-label { direction: rtl; text-align: center; font-size: 0.84rem; font-weight: 700; margin-top: 1px; }
 .radar-bar .rb-label.warn { color: #ffb454; }
+/* הצעה לסיים הקלטה בסוף המסלול */
+.nav-finish { position: absolute; inset-inline: 8px; bottom: calc(env(safe-area-inset-bottom) + 128px); z-index: 4; background: var(--card); border-radius: 16px; padding: 12px 14px; box-shadow: 0 4px 16px rgba(0,0,0,.35); border-inline-start: 6px solid var(--l0, #1b7f3b); }
+/* סיכום טיול */
+.track-stats { margin: 10px 0 6px; }
+.track-photos figure { flex: 0 0 200px; }
+.track-photos img { width: 200px; height: 200px; }

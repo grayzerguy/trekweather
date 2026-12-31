@@ -15,6 +15,7 @@ const ICONS = {
   ruler: [p('M3 16L16 3l5 5L8 21z'), p('M7.5 11.5l2 2'), p('M10.5 8.5l2 2'), p('M13.5 5.5l2 2')],
   locate: [c(12, 12, 6.5), c(12, 12, 2, true), p('M12 2v3.5'), p('M12 18.5V22'), p('M2 12h3.5'), p('M18.5 12H22')],
   record: [c(12, 12, 7, true)],
+  camera: [p('M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z'), c(12, 13.5, 3.5)],
   stop: [['rect', { x: 6, y: 6, width: 12, height: 12, rx: 2, fill: 'currentColor', stroke: 'none' }]],
   fit: [p('M4 9V4h5'), p('M20 9V4h-5'), p('M4 15v5h5'), p('M20 15v5h-5')],
   compass: [c(12, 12, 9), p('M15.5 8.5l-2 5-5 2 2-5z')],

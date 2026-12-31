@@ -40,7 +40,7 @@ import { indexAtDistance } from './geo';
 import { snapshot } from './planning';
 import { fetchAir } from './airq';
 
-const VERSION = '1.12.1';
+const VERSION = '1.13.0';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -141,9 +141,10 @@ async function viewHome() {
       h('b', {}, t.name),
       h('div', { class: 'muted' }, num(`${km(st.distanceM)} ק"מ`), ` · ${fmtDuration(st.elapsedMs)}`, st.ascentM != null ? [' · ', num(`↑${fmt(st.ascentM)} מ׳ (GPS)`)] : null),
       h('div', { class: 'row', style: 'margin-top:8px' },
+        h('a', { class: 'btn primary', href: `#/track/${t.id}` }, 'סיכום ותמונות'),
         h('button', { onclick: async () => (await import('./navview')).exportTrack(t) }, 'ייצא GPX'),
         h('button', { onclick: async () => { location.hash = `#/trip/${await (await import('./navview')).trackToTrip(t, settings)}`; } }, 'שמור כמסלול'),
-        h('button', { class: 'danger', onclick: async () => { if (confirm(`למחוק את "${t.name}"?`)) { await deleteTrack(t.id); await route(); } } }, 'מחק')));
+        h('button', { class: 'danger', onclick: async () => { if (confirm(`למחוק את "${t.name}" ואת התמונות שלה?`)) { await (await import('./trackphotos')).deleteTrackPhotos(t.id); await deleteTrack(t.id); await route(); } } }, 'מחק')));
   };
   const lostMaps = await missingMaps().catch(() => []);
   const lostBox: HTMLElement | null = lostMaps.length ? h('div', { class: 'note' },
@@ -1238,7 +1239,13 @@ async function route() {
   try {
     const m = hash.match(/^#\/trip\/([\w-]+)$/);
     const n = hash.match(/^#\/nav\/([\w-]+)$/);
+    const tk = hash.match(/^#\/track\/([\w-]+)$/);
     if (m) await viewTrip(m[1]);
+    else if (tk) {
+      const seq = ++navSeq;
+      const dispose = await (await import('./trackview')).viewTrack(app, tk[1], settings, (title) => topBar(title, true));
+      if (seq === navSeq && location.hash === hash) cleanup = dispose; else dispose();
+    }
     else if (hash === '#/settings') await viewSettings();
     else if (hash === '#/maps') await viewMaps();
     else if (hash === '#/trips') await viewHome();
