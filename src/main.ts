@@ -40,7 +40,7 @@ import { indexAtDistance } from './geo';
 import { snapshot } from './planning';
 import { fetchAir } from './airq';
 
-const VERSION = '1.15.0';
+const VERSION = '1.15.1';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -671,13 +671,23 @@ async function viewTrip(id: string) {
   }
 
   let view3d = false;
+  let stopFly: (() => void) | null = null;
+  // טיסה בתלת־ממד לאורך המסלול המתוכנן: 20 שניות לק"מ הראשון, ועד דקה וחצי למסלול ארוך
+  function toggleFly() {
+    if (stopFly) { stopFly(); stopFly = null; return renderToggles(); }
+    if (!map) return;
+    if (!view3d) { if (!map.set3d(true)) return; view3d = true; }
+    const ms = Math.max(15000, Math.min(90000, (d.totalM / 1000) * 6000 + 14000));
+    stopFly = map.flyAlong(trip.lat, trip.lon, ms, (m) => { cursorM = m; renderProfile(); }, () => { stopFly = null; cursorM = null; renderProfile(); renderToggles(); });
+    renderToggles();
+  }
   function renderToggles() {
     const cb3d = h('input', { type: 'checkbox' });
     cb3d.checked = view3d;
     cb3d.addEventListener('change', () => {
       if (!map) { cb3d.checked = false; return; }
       if (cb3d.checked && !map.set3d(true)) { cb3d.checked = false; return; }
-      if (!cb3d.checked) { map.set3d(false); setTimeout(() => map?.fitRoute(), 550); }
+      if (!cb3d.checked) { stopFly?.(); stopFly = null; map.set3d(false); setTimeout(() => map?.fitRoute(), 550); }
       view3d = cb3d.checked;
       renderToggles();
     });
@@ -696,7 +706,7 @@ async function viewTrip(id: string) {
       });
       return h('label', {}, input, label);
     };
-    set(togglesBox, h('label', {}, cb3d, 'תלת־ממד'), box('תבליט', 'hillshade'), box('קווי גובה', 'contours'), box('שבילים מסומנים', 'trails'), box('שיפועים תלולים', 'slope'), box('כיסוי שלג (לוויין)', 'snow'),
+    set(togglesBox, h('label', {}, cb3d, 'תלת־ממד'), h('button', { onclick: () => toggleFly() }, icon(stopFly ? 'pause' : 'play', 18), stopFly ? 'עצור טיסה' : 'טיסה לאורך המסלול'), box('תבליט', 'hillshade'), box('קווי גובה', 'contours'), box('שבילים מסומנים', 'trails'), box('שיפועים תלולים', 'slope'), box('כיסוי שלג (לוויין)', 'snow'),
       view3d ? h('span', { class: 'muted small' }, 'תלת־ממד: שתי אצבעות למעלה ולמטה משנות את זווית המבט. הגבהים מודגשים פי 1.5.') : null,
       settings.layers.slope ? slopeLegend() : null,
       settings.layers.trails ? h('details', { class: 'muted small' }, h('summary', {}, 'מקרא שבילים ודרכים'), waysLegend()) : null,
@@ -994,6 +1004,7 @@ async function viewTrip(id: string) {
     window.removeEventListener('resize', onResize);
     offAbort?.abort();
     stopGps();
+    stopFly?.();
     radarCtl.dispose();
     map?.destroy();
   };
