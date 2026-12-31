@@ -7,6 +7,7 @@ import { radarControl } from './radarui';
 import { AREA_NAMES, IMS_LINK, imsView, loadOfficial, TYPE_NAMES, type OfficialState } from './alerts';
 import { assess, type Assessment } from './assess';
 import { download, fmt, h, km, num, set } from './dom';
+import { hm, homeGuide, lightLeft, lightLevel, turnText, validHome, type HomePoint } from './fieldaids';
 import { floodLevel } from './flood';
 import { parseGpx } from './gpx';
 import { nearestOnRoute, updatedEnd, type RouteFix } from './locate';
@@ -117,6 +118,14 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   let recDirty = 0;
   let recSavedAt = Date.now();
   let photoCount = 0;
+  // נקודת חזרה (רכב או תחילת הדרך): נשמרת בטלפון בלבד
+  const HOME_KEY = 'tw-home';
+  let home: HomePoint | null = null;
+  try { home = validHome(JSON.parse(localStorage.getItem(HOME_KEY) ?? 'null')); } catch { /* אחסון חסום או פגום */ }
+  let homeOn = false;
+  const setHome = (hp: HomePoint) => { home = hp; try { localStorage.setItem(HOME_KEY, JSON.stringify(hp)); } catch { /* אחסון חסום */ } };
+  /** היעד של "חזור לנקודת ההתחלה": נקודה שסומנה ביד, ואם אין, תחילת המסלול הטעון */
+  const homeTarget = (): HomePoint | null => home ?? (trip && trip.lat.length ? { lat: trip.lat[0], lon: trip.lon[0], name: 'תחילת המסלול', at: 0 } : null);
   // הצעה לסיים את ההקלטה בסוף המסלול: מוצגת פעם אחת בכל הקלטה
   let finishOffer = false, finishAsked = false;
   if (rec) photoCount = (await listTrackPhotos(rec.id).catch(() => [])).length;
@@ -373,6 +382,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   const photoInput = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'hidden', 'aria-hidden': 'true', tabindex: '-1', onchange: () => void onPhoto() }) as HTMLInputElement;
   const photoBtn = h('button', { class: 'fab hidden', 'aria-label': 'צלם תמונה למסלול', onclick: () => photoInput.click() }, icon('camera', 26));
   const finishBox = h('div', { class: 'nav-finish hidden', role: 'alert' });
+  const homeBox = h('div', { class: 'nav-home hidden', role: 'status' });
   let view3d = false;
   const btn3d = h('button', { class: 'fab d3', 'aria-label': 'תצוגת תלת־ממד', 'aria-pressed': 'false', onclick: () => {
     if (!map) return;
@@ -390,7 +400,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       h('div', { class: 'nav-title' }, trip ? trip.name : 'TrekWeather'),
       searchButton(() => map?.center() ?? null, (t) => { follow = false; renderFabs(); map?.showPlace(t); }),
       trip ? null : h('a', { class: 'btn icon', href: '#/settings', 'aria-label': 'הגדרות' }, icon('settings'))),
-    alertBox, noteBox, officialPill, officialBox, measureBox, wxBox, finishBox, photoInput,
+    alertBox, noteBox, officialPill, officialBox, measureBox, wxBox, finishBox, homeBox, photoInput,
     h('div', { class: 'nav-fabs' }, wxBtn, measureBtn, followBtn, compassBtn, btn3d, fitBtn, photoBtn, recBtn),
     h('div', { class: 'nav-sheet' }, handle, summary, details),
   );
@@ -497,6 +507,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   function applyHeading() {
     const hd = heading();
     map?.setHeading(hd);
+    if (homeOn) renderHome();
     if (settings.nav.headingUp && follow && hd != null) map?.setBearing(hd);
   }
 
@@ -666,6 +677,8 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       rec = { id: `trk-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`, tripId: trip?.id ?? null, name: `הקלטה ${fmtDayTime(now, tz)}`, startedAt: now, endedAt: null, lat: [], lon: [], ele: [], t: [] };
       savedTrack = null;
       photoCount = 0; finishOffer = false; finishAsked = false;
+      // נקודת חזרה אוטומטית בתחילת הקלטה, אם לא סומנה אחת ב-12 השעות האחרונות
+      if (fix && !manual && (!home || now - home.at > 12 * 3600000)) setHome({ lat: fix.lat, lon: fix.lon, name: 'תחילת ההקלטה', at: now });
       map?.setTrack([], []);
       if (fix) addFix(rec, fix);
       flushRec();
@@ -721,7 +734,21 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
         cell(fix.ele == null ? '—' : `${Math.round(fix.ele)} מ׳`, 'גובה GPS'),
         st ? cell(fmtDuration(st.elapsedMs), 'זמן') : cell(`±${Math.round(fix.accuracyM)} מ׳`, 'דיוק'));
     }
-    set(summary, ...cells);
+    // כמה אור נשאר: מול זמן ההליכה שנותר במסלול, או לבד
+    const l = lightLeft(fix.lat, fix.lon, now);
+    let light: Node | null = null;
+    if (l.minToDark != null) {
+      const started = !!trip && now >= trip.plan.departUtc;
+      const walkMin = trip && d && near && started ? Math.max(0, (updatedEnd(now, near.alongM, d.arriveAt, d.timeline.endUtc) - now) / 60000) : null;
+      const lvl = lightLevel(l, walkMin);
+      const base = l.state === 'night' ? 'חשוך עכשיו. נדרש פנס.'
+        : l.state === 'dusk' ? `אחרי השקיעה · חושך בעוד ${hm(l.minToDark)}`
+        : `שקיעה ${fmtTime(l.sunset!, tz)} · חושך בעוד ${hm(l.minToDark)}`;
+      const walk = walkMin != null && walkMin > 1 && l.state !== 'night'
+        ? ` · נותרו ללכת כ-${hm(walkMin)}${lvl === 2 ? ': לא תספיק לפני החושך' : lvl === 1 ? ': מרווח קטן' : ''}` : '';
+      light = h('div', { class: `nav-light lvl${lvl}` }, icon(l.state === 'day' ? 'wx-sun' : 'wx-moon', 18), num(base + walk));
+    }
+    set(summary, ...cells, light);
   }
   function renderAlerts() {
     const now = Date.now();
@@ -835,6 +862,12 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
         toggle('צליל התראה', settings.nav.sound, (v) => { settings.nav.sound = v; if (v) unlockAudio(); save(); }),
         wakeState === 'unsupported' ? null : toggle('השאר מסך דלוק', settings.nav.keepAwake, (v) => { settings.nav.keepAwake = v; save(); if (v) void acquireWake(); else releaseWake(); })),
       aerialButton(() => { if (!map) return null; const c = map.center(); return { lat: c[0], lon: c[1], zoom: map.zoom() }; }),
+      h('div', { class: 'nav-rec' }, h('b', {}, 'נקודת חזרה'),
+        home ? ` ${home.name}, סומנה ${fmtDayTime(home.at, tz)}` : trip ? ' לא סומנה. ברירת המחדל היא תחילת המסלול.' : ' לא סומנה.',
+        h('div', { class: 'row', style: 'margin-top:8px' },
+          h('button', { class: 'primary', disabled: !homeTarget(), onclick: () => { homeOn = true; expanded = false; follow = false; if (watchId == null) startGps(); render(); } }, icon('undo', 18), 'חזור לנקודת ההתחלה'),
+          h('button', { disabled: !fix || manual, onclick: () => { if (!fix) return; setHome({ lat: fix.lat, lon: fix.lon, name: 'נקודה שסימנת', at: Date.now() }); say('נקודת החזרה סומנה כאן.'); } }, 'סמן כאן (רכב)')),
+        !fix ? h('div', { class: 'muted small' }, 'לסימון נקודה צריך מיקום מה-GPS.') : null),
       manual
         ? h('button', { class: 'block', style: 'margin-bottom:8px', onclick: () => { manual = false; fix = null; near = null; map?.setPosition(null); notice = ''; render(); } }, 'חזור למיקום מה-GPS')
         : h('button', { class: 'block', style: 'margin-bottom:8px', onclick: () => { picking = true; expanded = false; render(); } }, 'סמן ידנית איפה אני (כשה-GPS לא אמין)'),
@@ -858,8 +891,28 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       drawProfile(canvas, d, bands, null, near ? near.alongM : null);
     }
   }
+  function renderHome() {
+    const t = homeOn ? homeTarget() : null;
+    homeBox.classList.toggle('hidden', !t);
+    if (!t) { homeBox.replaceChildren(); if (!measure) map?.setDraft([], []); return; }
+    if (!fix) { set(homeBox, h('div', {}, 'מחכה למיקום…'), closeHome()); return; }
+    const g = homeGuide(fix.lat, fix.lon, t, heading());
+    // החץ: ביחס לכיוון שלך כשהוא ידוע, אחרת ביחס למפה
+    const rot = g.turn ?? g.bearing - mapBearing;
+    const arrow = h('span', { class: 'nav-home-arrow', style: `transform: rotate(${(rot - 90).toFixed(0)}deg)`, 'aria-hidden': 'true' }, icon('back', 34));
+    set(homeBox,
+      g.arrived ? h('span', { class: 'nav-home-arrow' }, icon('locate', 30)) : arrow,
+      h('div', { class: 'nav-home-text' },
+        h('b', {}, g.arrived ? `הגעת: ${t.name}` : num(dist(g.distM))), g.arrived ? null : ` אל ${t.name}`,
+        g.arrived ? null : h('div', {}, num(`${g.compass} ${Math.round(g.bearing)}°`), g.turn == null ? ' · החץ לפי המפה' : ` · ${turnText(g.turn)}`),
+        g.arrived ? null : h('div', { class: 'muted small' }, 'קו אווירי. לא בהכרח דרך עבירה: בדוק במפה.')),
+      closeHome());
+    if (!measure) map?.setDraft([[fix.lon, fix.lat], [t.lon, t.lat]], [[t.lon, t.lat]]);
+  }
+  const closeHome = () => h('button', { class: 'btn icon small', 'aria-label': 'סגור הכוונה לנקודת החזרה', onclick: () => { homeOn = false; render(); } }, icon('close', 20));
   function render() {
     if (disposed) return;
+    renderHome();
     renderFabs();
     renderSummary();
     renderAlerts();

@@ -380,3 +380,13 @@ ol.steps li { margin-bottom: 4px; }
 .fly-photo { position: absolute; inset-inline-start: 10px; top: 10px; width: 42%; max-width: 220px; aspect-ratio: 1; object-fit: cover; border-radius: 14px; border: 3px solid #fff; box-shadow: 0 4px 14px rgba(0,0,0,.45); z-index: 3; pointer-events: none; }
 .fly-video { display: block; width: 100%; max-height: 60vh; border-radius: 12px; margin-top: 8px; background: #000; }
 .fab.d3 { font-size: 0.95rem; font-weight: 800; }
+/* כמה אור נשאר */
+.nav-light { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 0.9rem; font-weight: 600; color: var(--muted); padding-top: 4px; }
+.nav-light.lvl1 { color: var(--l2); }
+.nav-light.lvl2 { color: var(--l3); font-weight: 800; }
+/* הכוונה לנקודת החזרה */
+.nav-home { position: absolute; inset-inline: 8px 72px; bottom: calc(env(safe-area-inset-bottom) + 128px); z-index: 4; display: flex; align-items: center; gap: 12px; background: var(--card); border-radius: 16px; padding: 10px 12px; box-shadow: 0 4px 16px rgba(0,0,0,.35); border-inline-start: 6px solid #0a84ff; }
+.nav-home-arrow { flex: 0 0 52px; width: 52px; height: 52px; border-radius: 50%; background: #0a84ff; color: #fff; display: flex; align-items: center; justify-content: center; transition: transform .25s; }
+.nav-home-text { flex: 1; min-width: 0; }
+.nav-home-text b { font-size: 1.35rem; font-weight: 800; }
+.nav-summary .nav-light span { display: inline; font-size: inherit; color: inherit; }
