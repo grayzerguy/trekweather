@@ -10,8 +10,10 @@ export function govmapAerialUrl(lat: number, lon: number, zoom: number): string 
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   if (lon < 34 || lon > 36 || lat < 29.4 || lat > 33.4) return null;
   // רמות הפירוט של GovMap אינן מתועדות כקנה מידה מדויק. ההמרה מזום המפה שלנו היא הערכה: בערך אותו שטח על המסך.
-  const z = Math.max(0, Math.min(10, Math.round((Number.isFinite(zoom) ? zoom : 14) - 8.3)));
-  return `https://www.govmap.gov.il/?c=${lon.toFixed(5)},${lat.toFixed(5)}&z=${z}&b=1`;
+  // לפחות רמה 6: ברמות נמוכות GovMap מציג את כל הארץ, וזה נראה כמו מסך הפתיחה שלו ולא כמו הנקודה שביקשנו.
+  const z = Math.max(6, Math.min(10, Math.round((Number.isFinite(zoom) ? zoom : 14) - 8.3)));
+  // mk=1 מציג סמן בנקודה, כדי שיהיה ברור לאן הגענו
+  return `https://www.govmap.gov.il/?c=${lon.toFixed(5)},${lat.toFixed(5)}&z=${z}&b=1&mk=1`;
 }
 
 /** כפתור שפותח את תצלום האוויר של GovMap במרכז המפה הנוכחי. */
