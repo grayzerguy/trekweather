@@ -149,7 +149,12 @@ export interface GpxWpt { lat: number; lon: number; ele?: number | null; name: s
 export const GPX_WPT_MAX = 100;
 
 export function routeGpx(name: string, lat: number[], lon: number[], ele: (number | null)[] | null, wpts: GpxWpt[] = []): string {
-  const pts = lat.map((la, i) => {
+  // מסלול מעגלי: באייפון, Garmin Connect דווח כמסרב לייבא קובץ שנקודת הסיום שלו זהה לנקודת ההתחלה.
+  // לכן הנקודה האחרונה מוזזת במיליונית מעלה (כ-11 ס"מ) צפונה. אין לזה השפעה על הניווט.
+  const n = lat.length;
+  const closed = n > 2 && lat[n - 1].toFixed(6) === lat[0].toFixed(6) && lon[n - 1].toFixed(6) === lon[0].toFixed(6);
+  const pts = lat.map((la0, i) => {
+    const la = closed && i === n - 1 ? la0 + 0.000001 * (la0 < 89.9 ? 1 : -1) : la0;
     const e = ele?.[i];
     return `<trkpt lat="${la.toFixed(6)}" lon="${lon[i].toFixed(6)}">${e != null && Number.isFinite(e) ? `<ele>${e.toFixed(1)}</ele>` : ''}</trkpt>`;
   });

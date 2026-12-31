@@ -92,6 +92,15 @@ describe('route export for watches', () => {
   it('omits elevations when there are none', () => {
     expect(routeGpx('a', [1, 2], [3, 4], null)).not.toContain('<ele>');
   });
+  it('מסלול מעגלי: נקודת הסיום מוזזת מעט מנקודת ההתחלה, ומסלול רגיל אינו משתנה', () => {
+    const loop = parseGpx(routeGpx('לולאה', [31.5, 31.51, 31.5], [35.3, 35.31, 35.3], null), 'x').points;
+    expect(loop[0].lat).toBe(31.5);
+    expect(loop[2].lat).not.toBe(loop[0].lat);
+    expect(Math.abs(loop[2].lat - 31.5)).toBeLessThan(0.00001);
+    expect(loop[2].lon).toBe(35.3);
+    const line = parseGpx(routeGpx('קו', [31.5, 31.51, 31.52], [35.3, 35.31, 35.32], null), 'x').points;
+    expect(line.map((q) => q.lat)).toEqual([31.5, 31.51, 31.52]);
+  });
   it('builds an ASCII file name', () => {
     expect(gpxFileName('Elbrus south 2026')).toBe('Elbrus-south-2026.gpx');
     expect(gpxFileName('נחל ערוגות')).toBe('trekweather-route.gpx');
