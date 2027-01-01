@@ -42,7 +42,7 @@ import { indexAtDistance } from './geo';
 import { snapshot } from './planning';
 import { fetchAir } from './airq';
 
-const VERSION = '1.19.0';
+const VERSION = '1.19.1';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -1316,7 +1316,13 @@ async function route() {
       else dispose();
     }
   } catch (e) {
-    set(app, topBar('TrekWeather', true), h('div', { class: 'err', role: 'alert' }, 'אירעה תקלה בטעינת המסך: ' + (e as Error).message));
+    // אחרי עדכון גרסה, דף ישן מבקש קובצי קוד שכבר אינם קיימים. טעינה מחדש אחת מביאה את הגרסה החדשה.
+    const stale = /module script|dynamically imported module|Failed to fetch|error loading/i.test((e as Error).message ?? '');
+    let tried = true;
+    try { tried = sessionStorage.getItem('tw-reloaded') === VERSION; if (stale && !tried) sessionStorage.setItem('tw-reloaded', VERSION); } catch { /* אחסון חסום: לא טוענים מחדש, כדי לא להיכנס ללולאה */ }
+    if (stale && !tried && navigator.onLine) { location.reload(); return; }
+    set(app, topBar('TrekWeather', true), h('div', { class: 'err', role: 'alert' }, stale ? 'קובצי האפליקציה לא נטענו, כנראה אחרי עדכון גרסה או בלי רשת. ' : 'אירעה תקלה בטעינת המסך: ' + (e as Error).message),
+      stale ? h('button', { class: 'primary block', onclick: () => location.reload() }, 'טען מחדש') : null);
   }
 }
 
