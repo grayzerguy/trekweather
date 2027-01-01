@@ -656,8 +656,10 @@ export async function createMap(container: HTMLElement, trip: Trip | null, d: De
       const g = c.getContext('2d')!;
       g.lineJoin = 'round';
       g.beginPath(); g.moveTo(12, 8); g.lineTo(38, 24); g.lineTo(12, 40); g.lineTo(19, 24); g.closePath();
-      g.lineWidth = 7; g.strokeStyle = '#ffffff'; g.stroke();
-      g.fillStyle = '#16213a'; g.fill();
+      // צהוב עם מתאר כהה: נראה על כל צבעי הסימון, כולל שביל שחור
+      g.lineWidth = 8; g.strokeStyle = '#ffffff'; g.stroke();
+      g.lineWidth = 4; g.strokeStyle = '#16213a'; g.stroke();
+      g.fillStyle = '#ffd60a'; g.fill();
       map.addImage('tw-arrow', g.getImageData(0, 0, 48, 48), { pixelRatio: 2 });
       map.addLayer({ id: 'route-arrows', type: 'symbol', source: 'route', minzoom: 11,
         layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 11, 70, 15, 110], 'icon-image': 'tw-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 15, 0.9],

@@ -7,6 +7,7 @@ import './style.css';
 import type { Trip } from './types';
 import { h, set, num, fmt, km, readFile, download } from './dom';
 import { GpxError, MAX_GPX_CHARS, parseGpx } from './gpx';
+import { NAV_ACTIVE_KEY, navActiveValue, resumeNavId } from './routeedit';
 import { derive, elevationRequestIndices, tripFromGpx, type Derived, reverseTrip } from './route';
 import { cumulativeDistance, fillElevation, smoothElevation } from './geo';
 import { calibrate } from './pace';
@@ -41,7 +42,7 @@ import { indexAtDistance } from './geo';
 import { snapshot } from './planning';
 import { fetchAir } from './airq';
 
-const VERSION = '1.18.0';
+const VERSION = '1.19.0';
 const app = document.getElementById('app')!;
 let settings: Settings = DEFAULT_SETTINGS;
 let cleanup: (() => void) | null = null;
@@ -1271,6 +1272,7 @@ async function viewSettings() {
 // ---------- ניתוב ----------
 
 let navSeq = 0;
+let routedOnce = false;
 async function route() {
   navSeq++;
   cleanup?.();
@@ -1281,6 +1283,12 @@ async function route() {
     const m = hash.match(/^#\/trip\/([\w-]+)$/);
     const n = hash.match(/^#\/nav\/([\w-]+)$/);
     const tk = hash.match(/^#\/track\/([\w-]+)$/);
+    // זוכרים איזה ניווט פתוח; מעבר יזום למפה החופשית מבטל את הזיכרון
+    try {
+      if (n) localStorage.setItem(NAV_ACTIVE_KEY, navActiveValue(n[1], Date.now()));
+      else if (hash === '#/' && routedOnce) localStorage.removeItem(NAV_ACTIVE_KEY);
+    } catch { /* אחסון חסום */ }
+    routedOnce = true;
     if (m) await viewTrip(m[1]);
     else if (tk) {
       const seq = ++navSeq;
@@ -1340,6 +1348,15 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
     onSettings: async () => { settings = await loadSettings(); applyTheme(); },
     // רשימת הטיולים מתרעננת כשהגיע משהו ממכשיר אחר; מסכים אחרים אינם מופרעים באמצע
     onChanged: () => { if (location.hash === '#/trips') void route(); },
+  });
+  // אם הטלפון סגר את הדף בזמן ניווט (מסך כבוי, כיס), חוזרים לאותו ניווט במקום למפה ריקה
+  try {
+    const id = resumeNavId(localStorage.getItem(NAV_ACTIVE_KEY), Date.now());
+    if (id && (location.hash === '' || location.hash === '#/') && (await getTrip(id))) history.replaceState(null, '', `#/nav/${id}`);
+  } catch { /* אחסון חסום: נפתח כרגיל */ }
+  document.addEventListener('visibilitychange', () => {
+    const n = /^#\/nav\/([\w-]+)$/.exec(location.hash);
+    if (n && document.visibilityState === 'visible') try { localStorage.setItem(NAV_ACTIVE_KEY, navActiveValue(n[1], Date.now())); } catch { /* אחסון חסום */ }
   });
   window.addEventListener('hashchange', route);
   await route();

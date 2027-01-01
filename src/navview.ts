@@ -24,6 +24,7 @@ import { densify } from './planner';
 import { demSampler } from './terrain';
 import { drawProfile, effortLegend, slopeLegend, snowLegend, waysLegend } from './profile';
 import { derive, reverseTrip, tripFromGpx, type Derived } from './route';
+import { spliceTrip } from './routeedit';
 import { areaAt } from './areas';
 import { LEVEL_COLORS, MISSING_COLOR, riskSegments } from './segments';
 import type { Settings } from './settings';
@@ -168,6 +169,11 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   const ON_ROUTE_M = 40, TRAIL_SNAP_M = 150;
   let measure: [number, number][] | null = null; // [lat, lon]; null = כלי המדידה סגור
   let mLegs: MLeg[] = [];
+  /** כלי המדידה במצב עריכה: הקו שנמדד יחליף את המשך המסלול */
+  let editing = false;
+  let editBackup = false;
+  if (trip) void getKv<Trip | null>(`tripbackup:${trip.id}`).then((b) => { if (b) { editBackup = true; render(); } }).catch(() => {});
+  const EDIT_ON_ROUTE_M = 80;
   let mMode: 'walk' | 'air' = 'walk';
   let mBusy = false, mMsg = '', mGen = 0;
   let mGraph: Graph | null = null;
@@ -246,7 +252,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
   }
   function resetMeasure() { mLegs = []; mBusy = false; mMsg = ''; mGen++; }
   function openMeasure() { if (wxOpen) { wxOpen = false; wxGen++; wx = null; map?.showPlace(null); } measure = []; resetMeasure(); picking = false; follow = false; expanded = false; drawMeasure(); render(); }
-  function closeMeasure() { measure = null; resetMeasure(); map?.setDraft([], []); render(); }
+  function closeMeasure() { measure = null; editing = false; resetMeasure(); map?.setDraft([], []); render(); }
   /**
    * גרף דרכים שמכסה את שתי הנקודות; מוריד חדש רק כשצריך.
    * נקודות קרובות: כל השבילים והכבישים. נקודות רחוקות: כבישים בלבד, כי כל השבילים בשטח גדול הם יותר מדי לבקשה אחת.
@@ -278,6 +284,12 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     if (!measure || mBusy) return;
     const prev = measure[measure.length - 1] as [number, number] | undefined;
     mMsg = '';
+    if (!prev && editing && trip && d) {
+      // עריכה מתחילה תמיד על המסלול עצמו: משם והלאה הוא יוחלף
+      const a0 = nearestOnRoute(trip.lat, trip.lon, d.dist, lat, lon);
+      if (!a0 || a0.offM > EDIT_ON_ROUTE_M) { mMsg = 'גע על המסלול עצמו, בנקודה שממנה הוא ישתנה.'; return renderMeasure(); }
+      measure.push([a0.lat, a0.lon]); drawMeasure(); return renderMeasure();
+    }
     if (!prev) { measure.push([lat, lon]); drawMeasure(); return renderMeasure(); }
     let leg: MLeg | null = null;
     let from = prev, to: [number, number] = [lat, lon];
@@ -332,6 +344,42 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     if (/Overpass/.test(m)) return 'תשובה לא תקינה משרת השבילים. נסה שוב, או עבור לקו אווירי.';
     return m;
   }
+  function openEdit() {
+    if (!trip || !d) return;
+    openMeasure(); editing = true; mMode = 'walk';
+    // אם עומדים על המסלול, העריכה מתחילה מהמיקום הנוכחי
+    if (fix && !suspect && near && near.offM <= EDIT_ON_ROUTE_M) measure = [[near.lat, near.lon]];
+    drawMeasure(); render();
+  }
+  async function saveEdit() {
+    if (!trip || !d || !measure || !mLegs.length || mBusy) return;
+    const a0 = nearestOnRoute(trip.lat, trip.lon, d.dist, measure[0][0], measure[0][1]);
+    if (!a0) return;
+    const line = densify(mLegs.flatMap((l) => l.coords), 50);
+    const newM = mLegs.reduce((s, l) => s + l.lengthM, 0);
+    if (!confirm(`המסלול מק"מ ${km(a0.alongM)} והלאה (${dist(d.totalM - a0.alongM)}) יוחלף בקו שציירת (${dist(newM)}). התחזית להמשך תימחק. להמשיך?`)) return;
+    mBusy = true; mMsg = 'שומר…'; renderMeasure();
+    try {
+      const eles = await Promise.all(line.map(([lo, la]) => sampleEle(la, lo).catch(() => null)));
+      const next = spliceTrip(trip, a0.alongM, line.map(([lo, la], i) => ({ lat: la, lon: lo, ele: eles[i] ?? NaN })));
+      if (!next) throw new Error('empty');
+      await putKv(`tripbackup:${trip.id}`, trip);
+      if (rec && recDirty) flushRec();
+      await putTrip(next);
+      if (ctx.reload) ctx.reload(); else location.reload();
+    } catch {
+      mBusy = false; mMsg = 'השמירה נכשלה. המסלול לא שונה.'; renderMeasure();
+    }
+  }
+  async function restoreEdit() {
+    if (!trip) return;
+    const old = await getKv<Trip>(`tripbackup:${trip.id}`).catch(() => null);
+    if (!old || !confirm('לשחזר את המסלול כפי שהיה לפני העריכה האחרונה?')) return;
+    if (rec && recDirty) flushRec();
+    await putTrip(old);
+    await putKv(`tripbackup:${trip.id}`, null);
+    if (ctx.reload) ctx.reload(); else location.reload();
+  }
   function renderMeasure() {
     measureBtn.classList.toggle('on', !!measure);
     if (!measure) { measureBox.classList.add('hidden'); return; }
@@ -340,10 +388,10 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
     const total = mLegs.reduce((a, l) => a + l.lengthM, 0);
     const lines: (Node | string | null)[] = [];
     const modeBtn = (m: 'walk' | 'air', label: string) => h('button', { class: mMode === m ? 'on' : '', 'aria-pressed': String(mMode === m), onclick: () => { mMode = m; mMsg = ''; renderMeasure(); } }, label);
-    lines.push(h('div', { class: 'panel-head' }, h('b', {}, 'מדידת מרחק'), h('button', { class: 'x', 'aria-label': 'סגור', onclick: () => closeMeasure() }, icon('close', 20))));
+    lines.push(h('div', { class: 'panel-head' }, h('b', {}, editing ? 'עריכת המשך המסלול' : 'מדידת מרחק'), h('button', { class: 'x', 'aria-label': 'סגור', onclick: () => closeMeasure() }, icon('close', 20))));
     lines.push(h('div', { class: 'seg', role: 'group', 'aria-label': 'אופן המדידה' }, modeBtn('walk', 'שבילים וכבישים'), modeBtn('air', 'קו אווירי')));
-    if (n === 0) lines.push(h('div', { class: 'muted' }, 'גע במפה בנקודה הראשונה.'));
-    else if (n === 1 && !mBusy) lines.push(h('div', { class: 'muted' }, 'גע במפה בנקודה הבאה.'));
+    if (n === 0) lines.push(h('div', { class: 'muted' }, editing ? 'גע על המסלול בנקודה שממנה הוא ישתנה.' : 'גע במפה בנקודה הראשונה.'));
+    else if (n === 1 && !mBusy) lines.push(h('div', { class: 'muted' }, editing ? 'המסלול ישתנה מהנקודה המסומנת. גע במפה בנקודה שאליה הוא ימשיך.' : 'גע במפה בנקודה הבאה.'));
     if (mLegs.length) {
       const kinds = new Set(mLegs.map((l) => l.kind));
       const names = { route: 'לאורך המסלול הטעון', trail: 'לאורך שבילים וכבישים מ-OpenStreetMap (לא מאומת)', road: 'לאורך כבישים בלבד, כי הנקודות רחוקות (OpenStreetMap, לא מאומת)', air: 'קו אווירי' };
@@ -364,6 +412,7 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
       if (!mMsg || mBusy) lines.push(h('div', { class: 'muted small' }, [...kinds].map((k) => names[k]).join(' + ') + paceNote));
     }
     if (mMsg) lines.push(h('div', { class: 'sub' + (mBusy ? ' muted' : ' warn') }, mMsg));
+    if (editing && mLegs.length) lines.push(h('button', { class: 'primary block', style: 'margin-top:8px', disabled: mBusy, onclick: () => void saveEdit() }, 'שמור: החלף את המשך המסלול'));
     set(measureBox, ...lines,
       fix && !suspect || n ? h('div', { class: 'row', style: 'gap:6px;margin-top:8px;flex-wrap:wrap' },
         fix && !suspect ? h('button', { class: 'small', disabled: mBusy, onclick: () => void addMeasure(fix!.lat, fix!.lon) }, icon('locate', 18), n ? 'עד המיקום שלי' : 'מהמיקום שלי') : null,
@@ -877,6 +926,8 @@ export async function viewNav(ctx: NavContext): Promise<() => void> {
         wakeState === 'on' ? 'המסך נשאר דלוק כל עוד המסך הזה פתוח. ' : wakeState === 'unsupported' ? 'הדפדפן הזה לא מאפשר להשאיר את המסך דלוק; בטל נעילה אוטומטית בהגדרות הטלפון. ' : settings.nav.keepAwake && watchId != null ? 'לא הצלחתי להשאיר את המסך דלוק. בטל נעילה אוטומטית בהגדרות הטלפון (תצוגה ובהירות ← נעילה אוטומטית ← אף פעם). ' : '',
         'הניווט, ההתראות וההקלטה פועלים רק כשהאפליקציה פתוחה והמסך דלוק. כשהמסך כבוי אין מעקב ואין התראות. המיקום אינו נשלח לשום מקום. שבילים ונקודות מ-OpenStreetMap אינם מאומתים.'),
       h('a', { class: 'btn block', href: '#/sos', style: 'margin-bottom:8px' }, 'כרטיס חירום'),
+      trip ? h('button', { class: 'block', style: 'margin-bottom:8px', onclick: () => openEdit() }, icon('route', 20), 'ערוך את המשך המסלול') : null,
+      trip && editBackup ? h('button', { class: 'block', style: 'margin-bottom:8px', onclick: () => void restoreEdit() }, icon('undo', 20), 'שחזר את המסלול שלפני העריכה') : null,
       trip ? h('button', { class: 'block', style: 'margin-bottom:8px', onclick: async () => {
         if (!confirm('להפוך את כיוון המסלול? נקודת הסיום תהפוך להתחלה. התחזית השמורה תימחק, וצריך יהיה לעדכן אותה מחדש במסך פרטי הטיול.')) return;
         if (rec && recDirty) flushRec();
